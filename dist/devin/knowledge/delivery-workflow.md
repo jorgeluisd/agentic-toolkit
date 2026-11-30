@@ -154,6 +154,19 @@ Reglas del validador: lista cerrada con los diez types de §1, scope obligatorio
 - Secretos por entorno (`staging` y `production` nunca comparten uno), en el environment del proveedor; jamás en configuración versionada, en `env` de tareas cacheadas ni en logs.
 - Ninguna acción sobre producción sin OK humano explícito que nombre "producción". **Cómo se verifica:** el workflow de producción declara `environment: production` en cada job y no se dispara por push a ramas; `grep -rn "secrets\." <config del monorepo>` vacío.
 
+## 10b. Reporte de sesión en archivo
+
+Lo que la sesión le reporta al humano en el chat no queda en ningún lado: otra sesión o un planner no lo pueden leer sin que el humano lo copie y lo pegue. Por eso, **cada vez que la sesión termina un tramo, llega a un gate (GATE 1, pre-GATE 2 o GATE 2) o le hace una pregunta al humano**, además de mostrar el reporte en el chat lo agrega a un archivo:
+
+```bash
+bash .agents/sdd-tdd-core/hooks/session-report.sh <rol> <archivo-con-el-reporte>   # o por stdin
+```
+
+- **Dónde:** `<SDD_REPORTS_DIR>/<AAAA-MM-DD>/reporte-<rol>.md`. El rol lo declara la sesión al empezar (`producto`, `ops` o el que use el proyecto). La carpeta sale de `SDD_REPORTS_DIR`; vacía, `.agentic/reports` del checkout principal. Todos los worktrees escriben en el mismo archivo del día.
+- **Cómo:** el script agrega al final un bloque con la hora, la rama y el sha. Nunca se reescribe ni se edita lo anterior.
+- **Qué lleva:** el mismo reporte del chat, completo: lo que hizo (también fuera del repo: scripts, evidencia, consolas), el estado de checks y PR con sus sha, lo que propone y **las preguntas exactas para el humano**, numeradas.
+- **Qué no lleva:** secretos ni datos personales. El script se niega a escribir si encuentra un posible secreto, un teléfono o un correo que no sea de ejemplo ni la identidad del repo.
+
 ## 11. Checklist
 
 - [ ] ¿Símbolos de §0 resueltos desde `AGENTS.md` §6 / `testing-conventions`, y `git config --local user.name/user.email` verificados antes del primer commit?
@@ -163,4 +176,5 @@ Reglas del validador: lista cerrada con los diez types de §1, scope obligatorio
 - [ ] ¿Rama `feat|fix|chore/<slug>` desde `develop`; sin push a `develop`/`main`, sin `--force`, sin `--no-verify`? ¿Release `develop` → `main` con merge commit (nunca squash)?
 - [ ] ¿PR con exactamente las tres secciones y resultados literales en Verificación?
 - [ ] ¿CI en el orden de §8 con base de datos bajo rol de app sin bypass; commits, trailers y plantilla de PR como pasos con nombre?
+- [ ] ¿Cada tramo, gate o pregunta al humano quedó también en el reporte de sesión con `session-report.sh` (§10b)?
 - [ ] ¿Deploy migraciones → api → web; producción solo por promoción manual en environment protegido?

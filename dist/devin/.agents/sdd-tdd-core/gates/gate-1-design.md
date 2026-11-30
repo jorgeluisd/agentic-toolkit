@@ -19,6 +19,9 @@ Classic:
 - [ ] `03-design.md` con tabla de AMENAZAS y PLAN DE MIGRACIÓN (si hay esquema).
 - [ ] `04-plan.md` sin tareas `TDD: ?`.
 
+## Reporte de sesión
+Antes de pedir el token, la sesión agrega el reporte del GATE 1 con `session-report.sh` (`delivery-workflow` §10b): qué se diseñó, las decisiones abiertas y las preguntas exactas para el humano.
+
 ## Lo que el humano juzga (la máquina no puede)
 - [ ] ¿Es lo correcto para el producto? ¿El alcance es el mínimo que entrega valor?
 - [ ] ¿La spec dice qué es inmediato y qué es eventual, y estoy de acuerdo?
