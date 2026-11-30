@@ -26,7 +26,7 @@ Para cada fase, en el orden de `ORCHESTRATOR.md` §1:
 4. **Ejecutá y escribí el artefacto** a su ruta, con `RESUMEN` (≤ 10 líneas) al inicio y `DUDAS ABIERTAS` al final. Máximo 150 líneas salvo `05-apply-progress.md`.
 5. **Cerrá la fase.** Confirmá en una línea qué artefacto quedó escrito y pasá a la siguiente.
 
-En los gates te detenés de verdad: mostrás el checklist de `gates/gate-N-*.md`, esperás el token del humano (`acepto` en GATE 1) y **registrás la decisión en `gates.md`** antes de seguir. Un gate sin registro no ocurrió.
+En los gates te detenés de verdad: mostrás el checklist de `gates/gate-N-*.md`, esperás el token del humano (`acepto` en GATE 1) y **registrás la decisión en `gates.md`** antes de seguir. Un gate sin registro no ocurrió. En cada gate y cada pregunta al humano, agregá también el reporte con `session-report.sh` (`delivery-workflow` §10b).
 
 ## 3. Nivel de uso
 

@@ -143,6 +143,7 @@ El core lee unos pocos valores que no puede adivinar. Se pueden declarar en dos 
 | `SDD_HUMAN_PATHS` | `human_paths` | vacío | Regex sobre las rutas del diff que, en modo `auto`, fuerzan el GATE 2 humano (p. ej. `^infra/\|migrations/`) |
 | `SDD_DOCS_AUTO_PATHS` | `docs_auto_paths` | vacío | En modo `auto`, regex de rutas de documentación: un PR cuyo diff solo toca esas rutas se mergea sin GATE 2 ni SDD (p. ej. `^docs/`). Vacío = desactivado |
 | `SDD_DOCS_HUMAN_PATHS` | `docs_human_paths` | `(^|/)adrs?/` | Rutas de documentación que siguen siendo decisión humana aunque estén en `SDD_DOCS_AUTO_PATHS` (ADR, pricing, legales) |
+| `SDD_REPORTS_DIR` | `reports_dir` | `.agentic/reports` | Carpeta donde `hooks/session-report.sh` agrega el reporte de cada sesión (`<carpeta>/<AAAA-MM-DD>/reporte-<rol>.md`), en cada tramo, gate y pregunta al humano. Relativa al checkout principal, absoluta o con `~`; mejor fuera del repo ([`delivery-workflow` §10b](source/core/skills/delivery-workflow/SKILL.md)) |
 
 ### Autonomía: GATE 2 automático
 
@@ -309,7 +310,7 @@ claude plugin marketplace update agentic-toolkit
 ## Contribuir
 
 ```bash
-bash source/core/tests/e2e.sh            # 215 aserciones, repo de prueba descartable
+bash source/core/tests/e2e.sh            # 334 aserciones, repo de prueba descartable
 node source/core/tests/opencode-shim.mjs # el shim de OpenCode contra los hooks reales
 node bin/atk build --check                # la salida commiteada coincide con source/
 ```

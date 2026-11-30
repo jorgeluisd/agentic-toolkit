@@ -22,7 +22,7 @@
 # Claves que el archivo del proyecto puede definir. Se guarda lo que traía el
 # entorno para que una re-resolución recargue desde cero: si no, el repositorio B
 # hereda las claves que el archivo de A definió y B no.
-SDD_KEYS="SDD_PROD_MARKERS SDD_BASE_BRANCH SDD_TENANT_FIELD SDD_ARTIFACT_STORE SDD_ARTIFACTS_DIR SDD_PROGRESS_KEEP_TASKS SDD_COMMENT_MAX_BLOCK SDD_COMMENT_MAX_PCT SDD_TEST_CMD_RE SDD_AUTONOMY SDD_HUMAN_PATHS SDD_DOCS_AUTO_PATHS SDD_DOCS_HUMAN_PATHS SDD_LAYOUT SDD_HANDOFF_MAX_CHARS SDD_HIGH_RISK_PATHS"
+SDD_KEYS="SDD_PROD_MARKERS SDD_BASE_BRANCH SDD_TENANT_FIELD SDD_ARTIFACT_STORE SDD_ARTIFACTS_DIR SDD_PROGRESS_KEEP_TASKS SDD_COMMENT_MAX_BLOCK SDD_COMMENT_MAX_PCT SDD_TEST_CMD_RE SDD_AUTONOMY SDD_HUMAN_PATHS SDD_DOCS_AUTO_PATHS SDD_DOCS_HUMAN_PATHS SDD_LAYOUT SDD_HANDOFF_MAX_CHARS SDD_HIGH_RISK_PATHS SDD_REPORTS_DIR"
 for _k in $SDD_KEYS; do eval "_sdd_env_$_k=\${$_k:-}"; done
 
 # _sdd_env_file <raíz>: ruta del archivo de configuración del repositorio, en orden
@@ -148,6 +148,8 @@ _sdd_configure() {
   # Rutas (regex grep -E) que suben el riesgo del diff a "alto": review doble a ciegas y
   # security obligatorios (review-plan.sh, gate2-auto.sh). Se suma a SDD_HUMAN_PATHS.
   HIGH_RISK_PATHS="${SDD_HIGH_RISK_PATHS:-${CLAUDE_PLUGIN_OPTION_HIGH_RISK_PATHS:-(^|/)(auth|security|payments?|billing|webhooks?|migrations?)/}}"
+  # Carpeta de los reportes de sesión (session-report.sh). Se resuelve en reports_root.
+  REPORTS_DIR="${SDD_REPORTS_DIR:-${CLAUDE_PLUGIN_OPTION_REPORTS_DIR:-}}"
   # Gestor de paquetes JS del proyecto (guardrail npm/yarn): solo si hay pnpm-lock.yaml.
   PNPM_PROJECT=0; [ -f "$PROJECT_DIR/pnpm-lock.yaml" ] && PNPM_PROJECT=1
   return 0
@@ -312,6 +314,26 @@ active_feature() {
 worktree_origin() {
   sdd_worktree
   [ -n "$WORKTREE_DIR" ] && printf 'wt=%s branch=%s' "$WORKTREE_DIR" "$WORKTREE_BRANCH"
+}
+
+# reports_root: carpeta de los reportes de sesión. Relativa se resuelve contra el
+# checkout principal, para que todos los worktrees escriban en el mismo lugar; con
+# ~ o absoluta se usa tal cual. Vacía = .agentic/reports del checkout principal.
+reports_root() {
+  local d="$REPORTS_DIR" main common
+  sdd_worktree
+  main="${WORKTREE_DIR:-$PROJECT_DIR}"
+  if [ -n "$WORKTREE_DIR" ]; then
+    common="$(git -C "$WORKTREE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    [ -n "$common" ] && main="$(dirname "$common")"
+  fi
+  [ -n "$d" ] || d=".agentic/reports"
+  case "$d" in
+    "~/"*) d="$HOME/${d#\~/}" ;;
+    /*) ;;
+    *) d="$main/$d" ;;
+  esac
+  printf '%s' "${d%/}"
 }
 
 # on_base_branch: el worktree está parado en la rama base (o main/master).

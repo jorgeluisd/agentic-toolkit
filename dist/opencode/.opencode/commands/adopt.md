@@ -47,6 +47,8 @@ docs/sdd/.hook-errors.log
 docs/sdd/**/tdd-evidence.log
 docs/sdd/**/.tdd-pending
 docs/sdd/.tdd-pending-dirs
+# Reportes de sesión (session-report.sh), si SDD_REPORTS_DIR queda vacío
+.agentic/reports/
 ```
 
 Con `local` o `engram`, la raíz entera — y entonces el `.gitkeep` no se crea:

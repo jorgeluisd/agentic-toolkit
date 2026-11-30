@@ -952,6 +952,37 @@ git -C "$L" switch -q feat/y
 printf 'x\n' > "$L/test/a.test.ts"; git -C "$L" switch -qc feat/z develop; git -C "$L" add test; git -C "$L" commit -qm "test: add"
 t "solo tests: riesgo bajo"                "$(lsh bash "$HOOKS/review-plan.sh" | head -1)" "RIESGO: bajo"
 rm -rf "$L" "$STUB"
+sec "Reporte de sesión · append en un archivo por día y rol"
+S="$(mktemp -d "${TMPDIR:-/tmp}/sdd-report.XXXXXX")"
+git -C "$S" init -q -b develop .
+git -C "$S" config --local user.name "Dev Prueba"; git -C "$S" config --local user.email "dev@example.com"
+mkdir -p "$S/.agentic"; printf 'SDD_BASE_BRANCH=develop\n' > "$S/.agentic/sdd-hooks.env"
+printf 'x\n' > "$S/a.txt"; git -C "$S" add -A; git -C "$S" commit -qm "chore: init"
+rep(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>/dev/null); }
+rcode(){ (cd "$1" && printf '%s' "$3" | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "$2" >/dev/null 2>&1; echo $?); }
+RF="$S/.agentic/reports/$(date +%F)/reporte-producto.md"
+t "rol inválido se rechaza"                "$(rcode "$S" 'Producto' 'hola')" 2
+t "reporte vacío no escribe"               "$(rcode "$S" producto '   ')" 1
+t "sin archivo todavía"                    "$(yn "$RF")" no
+t "primer reporte por stdin"               "$(printf 'Tramo 1 listo.\n1. ¿Sigo?' | rep "$S" producto)" "$RF"
+printf 'Segundo reporte, con dev@example.com.\n' > "$S/r2.md"
+t "segundo reporte desde archivo"          "$(rep "$S" producto "$S/r2.md")" "$RF"
+t "append: lo anterior sigue"              "$(grep -c 'Tramo 1 listo.' "$RF")" 1
+t "dos bloques con hora, rama y sha"       "$(grep -cE "^## [0-9]{2}:[0-9]{2}:[0-9]{2} .* · develop · $(git -C "$S" rev-parse --short=12 HEAD)$" "$RF")" 2
+t "un solo encabezado del día"             "$(grep -c '^# Reportes de producto' "$RF")" 1
+t "un secreto no se escribe"               "$(rcode "$S" producto 'clave AKIAABCDEFGHIJKLMNOP')" 1
+t "un teléfono no se escribe"              "$(rcode "$S" producto 'llamar al +5491155550000')" 1
+t "un correo real no se escribe"           "$(rcode "$S" producto 'escribir a ana.perez@gmail.com')" 1
+t "los rechazos no tocaron el archivo"     "$(grep -c '^## ' "$RF")" 2
+git -C "$S" worktree add -q -b feat/y "$S-wt" 2>/dev/null
+printf 'Desde el worktree.\n' | rep "$S-wt" ops >/dev/null
+t "un worktree escribe en el checkout principal" "$(yn "$S/.agentic/reports/$(date +%F)/reporte-ops.md")" si
+t "el bloque del worktree lleva su rama"   "$(grep -c ' · feat/y · ' "$S/.agentic/reports/$(date +%F)/reporte-ops.md")" 1
+O="$(mktemp -d "${TMPDIR:-/tmp}/sdd-reports-out.XXXXXX")"
+printf 'SDD_BASE_BRANCH=develop\nSDD_REPORTS_DIR=%s\n' "$O" > "$S/.agentic/sdd-hooks.env"
+t "SDD_REPORTS_DIR absoluta manda"         "$(printf 'Fuera del repo.\n' | rep "$S" ops)" "$O/$(date +%F)/reporte-ops.md"
+t "aviso si el reporte queda sin ignorar en el repo" "$(printf 'SDD_REPORTS_DIR=\n' > "$S/.agentic/sdd-hooks.env"; (cd "$S" && printf 'x' | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$S" bash "$HOOKS/session-report.sh" producto 2>&1 >/dev/null | grep -c 'git no lo ignora'))" 1
+git -C "$S" worktree remove --force "$S-wt" 2>/dev/null; rm -rf "$S" "$S-wt" "$O"
 
 sec "Codex · mismos hooks sin variables de Claude"
 X="$(mktemp -d "${TMPDIR:-/tmp}/sdd-codex.XXXXXX")"

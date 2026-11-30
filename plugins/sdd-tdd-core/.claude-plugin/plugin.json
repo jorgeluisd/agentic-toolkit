@@ -129,6 +129,13 @@
       "description": "Si el diff toca alguna, review-plan.sh y gate2-auto.sh exigen review doble a ciegas (07-review-2.md) y security-reviewer.",
       "default": "(^|/)(auth|security|payments?|billing|webhooks?|migrations?)/",
       "required": false
+    },
+    "reports_dir": {
+      "type": "string",
+      "title": "Carpeta de reportes de sesion",
+      "description": "Donde session-report.sh agrega el reporte de cada sesion: <carpeta>/<AAAA-MM-DD>/reporte-<rol>.md. Relativa al checkout principal (todos los worktrees escriben en el mismo lugar), absoluta o con ~. Vacio = .agentic/reports del checkout principal.",
+      "default": "",
+      "required": false
     }
   },
   "homepage": "https://github.com/jorgeluisd/agentic-toolkit",

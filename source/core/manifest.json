@@ -159,6 +159,11 @@
       "title": "Rutas de riesgo alto (regex)",
       "default": "(^|/)(auth|security|payments?|billing|webhooks?|migrations?)/",
       "description": "Si el diff toca alguna, review-plan.sh y gate2-auto.sh exigen review doble a ciegas (07-review-2.md) y security-reviewer."
+    },
+    "reports_dir": {
+      "title": "Carpeta de reportes de sesion",
+      "default": "",
+      "description": "Donde session-report.sh agrega el reporte de cada sesion: <carpeta>/<AAAA-MM-DD>/reporte-<rol>.md. Relativa al checkout principal (todos los worktrees escriben en el mismo lugar), absoluta o con ~. Vacio = .agentic/reports del checkout principal."
     }
   },
   "fileTargets": {
