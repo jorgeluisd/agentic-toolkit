@@ -51,7 +51,25 @@ if printf '%s' "$rel" | grep -Eq '(migrations?|drizzle|database/migrations|alemb
 - GRANT de tabla a anon/PUBLIC en $rel. Solo EXECUTE sobre funciones explícitas."
 fi
 
+# 5) Sha escritos en artefactos del pipeline que no son commits del repositorio. Solo se
+#    mira lo que esta escritura agregó (content / new_string), no el archivo entero. Es
+#    un aviso, no un bloqueo: un sha de un PR remoto puede faltar hasta el próximo fetch.
+warn=""
+case "$path" in
+  "$ARTIFACTS_ROOT"/*)
+    case "$path" in *tdd-evidence.log) ;; *)
+      added="$(printf '%s' "$INPUT" | jq -r '[.tool_input.content, .tool_input.new_string, (.tool_input.edits[]?.new_string)] | map(select(. != null)) | join("\n")' 2>/dev/null)"
+      sdd_worktree
+      bad="$(printf '%s' "$added" | unknown_shas "${WORKTREE_DIR:-$PROJECT_DIR}" | tr '\n' ' ')"
+      [ -n "$bad" ] && warn="AVISO sha: $rel nombra sha que no son commits de este repositorio: ${bad% }. Todo sha que escribe un agente sale de git rev-parse o de la API (gh pr view --json headRefOid,mergeCommit), nunca a mano. Si es de un PR remoto, haz git fetch y vuelve a comprobarlo; si está mal, corrígelo." ;;
+    esac ;;
+esac
+
 if [ -n "$problems" ]; then
-  block_post "GUARDRAIL post-escritura:$problems"
+  block_post "GUARDRAIL post-escritura:$problems${warn:+
+
+$warn}"
+elif [ -n "$warn" ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":%s}}\n' "$(printf '%s' "$warn" | jq -Rs .)"
 fi
 exit 0

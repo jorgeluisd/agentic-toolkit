@@ -104,14 +104,14 @@ El que planifica no implementa; el que implementa no se revisa a sí mismo. `ver
 
 ## Hooks
 
-Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Tres más no son hooks sino scripts que corre el orquestador o el verifier: `gate2-auto.sh` (GATE 2 automático atado al sha), `review-plan.sh` (riesgo del diff → cuánta revisión) y `release-age.sh` (madurez de las versiones nuevas del lockfile).
+Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Cinco más no son hooks sino scripts que corren el orquestador, el verifier o el archiver: `gate2-auto.sh` (GATE 2 automático atado al sha; en una SDD de varios PR, solo con la sección del PR en curso), `review-plan.sh` (riesgo del diff → cuánta revisión), `release-age.sh` (madurez de las versiones nuevas del lockfile), `session-report.sh` (reporte de sesión en un archivo por día; `--handoff` imprime solo el último Handoff) y `feature-archive.sh` (archiva en `feature-archive-PR<n>.md` lo cerrado de un PR después de su merge).
 
 | Hook | Evento | Qué hace |
 |---|---|---|
 | `pre-bash.sh` | `PreToolUse` / `Bash` | Guardrails de producción y git antes de ejecutar |
 | `post-bash.sh` | `PostToolUse` + `PostToolUseFailure` / `Bash` | Registra evidencia TDD; verifica identidad y trailers del commit |
 | `pre-file.sh` | `PreToolUse` / `Read\|Edit\|Write\|MultiEdit` | Bloquea antes de que nada toque el disco |
-| `post-file.sh` | `PostToolUse` / `Edit\|Write\|MultiEdit` | Devuelve el problema al agente para que corrija |
+| `post-file.sh` | `PostToolUse` / `Edit\|Write\|MultiEdit` | Devuelve el problema al agente para que corrija; avisa (sin bloquear) si un artefacto nombra un sha que no es un commit del repositorio |
 | `pre-task.sh` | `PreToolUse` / `Task` | **Gatekeeper de fases**: deniega el lanzamiento de un agente si le falta un insumo requerido |
 | `user-prompt.sh` | `UserPromptSubmit` | Inyecta el recordatorio de clasificar el nivel SDD. Nunca bloquea |
 
@@ -208,6 +208,8 @@ Para trabajar con varias sesiones a la vez:
 
 Al cerrar, el `archiver` reconcilia el `02-spec.md` del change contra el spec de la **capacidad** que toca y mueve la carpeta a `_archive/<YYYY-MM-DD>-<slug>/`. Cien features no dejan cien specs vigentes: dejan las capacidades que el producto tiene, deduplicadas, más historia fuera del camino. El registro vivo es `specs/`; un `<NNNN>-<slug>/` suelto en la raíz significa change abierto.
 
+**SDD en varios PR.** `## Tasks` se divide en ``### PR <n> — <título> · rama `<rama>` ``, y cada artefacto de revisión agrega una sección por PR. Al mergear cada PR (menos el último), el `archiver` corre `hooks/feature-archive.sh <n> <sha del merge>`: la subsección del PR pasa a `feature-archive-PR<n>.md` y `feature.md` conserva un resumen de una línea, igual que la rotación de `05-apply-progress.md`. El sha del merge se resuelve con `git rev-parse`; el script no acepta uno que no sea un commit del repositorio.
+
 **Retención de `_archive/`.** Archivar es mover, nunca borrar: el plugin no poda. La política la fija cada proyecto, y las opciones razonables son tres — dejarlo crecer (son archivos de texto, cuestan poco y git ya los comprime), podar por antigüedad conservando `gates.md` y `06-verify.md` de cada change (el registro de auditoría y la evidencia de verificación), o borrar la carpeta entera confiando en que el spec de capacidad y el historial de git ya guardan lo que importa. La primera es el default sensato hasta que el repo demuestre lo contrario.
 
 ## Gatekeeper de fases
@@ -224,6 +226,7 @@ El hook `pre-task` intercepta cada lanzamiento de agente y deniega si falta un i
 | `verifier` | + `apply-progress`, `evidence` |
 | `code-reviewer` / `security-reviewer` | los artefactos de diseño + `apply-progress` |
 | `implementer` | + `05-apply-progress.md` con ≤ `SDD_PROGRESS_KEEP_TASKS` tareas sin rotar |
+| `implementer` | + en varios PR, ≤ `SDD_PROGRESS_KEEP_TASKS` tareas de PR terminados sin archivar en `feature.md` |
 | `archiver` | `gates` |
 
 En layout lite el insumo es una sección de `feature.md` (`## Log` con `L1` para todas las fases; `## Exploración` para proposer/designer; `## Specs` + `## Tasks` (+ `## Diseño` y GATE 1 en full) para el implementer, cuyo prompt además debe nombrar su `T#`), y ningún prompt pasa de `SDD_HANDOFF_MAX_CHARS`. En nivel `bugfix` (declarado en `<feature>/.level`) el conjunto se reduce y las fases de diseño quedan denegadas por no pertenecer al recorrido. Sin feature activa el hook no interviene.
@@ -236,7 +239,7 @@ En layout lite el insumo es una sección de `feature.md` (`## Log` con `L1` para
 bash source/core/tests/e2e.sh
 ```
 
-215 aserciones contra un repositorio git descartable que la suite crea y borra sola. Invoca cada hook con el mismo payload JSON que le manda el agente, así que ejercita el camino real y no una simulación: resolución de la raíz de artefactos en sus seis formas, el orden de búsqueda del archivo de configuración, la cadena completa de insumos del gatekeeper, los cuatro veredictos del GATE 1, el recorrido reducido de `bugfix`, los guardrails de secretos, PII, shell y git, la evidencia TDD capturada de una corrida de tests real, el cierre con reconciliación de capacidad y archivado, y una sección que corre los mismos hooks con payload de Codex CLI, sin ninguna variable de entorno de Claude.
+400 aserciones contra un repositorio git descartable que la suite crea y borra sola. Invoca cada hook con el mismo payload JSON que le manda el agente, así que ejercita el camino real y no una simulación: resolución de la raíz de artefactos en sus seis formas, el orden de búsqueda del archivo de configuración, la cadena completa de insumos del gatekeeper, los cuatro veredictos del GATE 1, el recorrido reducido de `bugfix`, los guardrails de secretos, PII, shell y git, la evidencia TDD capturada de una corrida de tests real, el cierre con reconciliación de capacidad y archivado, el GATE 2 automático de una SDD de 4 PR (fixtures en `tests/fixtures/multi-pr/`) y su archivado por PR, el Handoff del reporte de sesión, el aviso de sha inexistentes, y una sección que corre los mismos hooks con payload de Codex CLI, sin ninguna variable de entorno de Claude.
 
 Solo necesita `bash`, `git` y `jq`; si además hay `node`, la evidencia sale de una corrida real en vez de un payload equivalente. Sale 0 si todo pasa, 1 si algo falla. Corre en CI en cada push y PR, junto a `bash -n` y `shellcheck` sobre los seis hooks.
 

@@ -417,6 +417,110 @@ section_body() {
     on { print }' "$1" 2>/dev/null
 }
 
+# --- SDD en varios PR -----------------------------------------------------------
+# Una feature que se entrega en varios PR divide '## Tasks' (y en general '## Specs')
+# en subsecciones `### PR <n> …`; los artefactos de revisión (06-verify, 07-review,
+# 07-security) agregan una sección por PR. Lo que lee un gate es solo lo del PR en curso.
+
+# feature_prs <feature.md>: números de las subsecciones `### PR <n>` de '## Tasks', en orden.
+feature_prs() {
+  section_body "$1" Tasks | sed -nE 's/^###[[:space:]]+PR[[:space:]]*([0-9]+)([^0-9].*)?$/\1/p'
+}
+
+# pr_tasks <archivo> <n>: las líneas de la subsección `### PR <n>` de '## Tasks'.
+pr_tasks() {
+  section_body "$1" Tasks | awk -v n="$2" '
+    /^### / { on = ($0 ~ ("^###[[:space:]]+PR[[:space:]]*" n "([^0-9]|$)")); next }
+    on { print }'
+}
+
+# current_pr <dir de la feature>: el PR en curso. Orden: SDD_PR, la subsección de
+# '## Tasks' que nombra la rama del worktree entre backticks, y si no, la última
+# subsección con alguna tarea cerrada (la primera, si ninguna tiene). Devuelve 1 si
+# la feature no está dividida en PR.
+current_pr() {
+  local f="$1/feature.md" prs n="" p
+  [ -f "$f" ] || return 1
+  prs="$(feature_prs "$f")"
+  [ -n "$prs" ] || return 1
+  case "${SDD_PR:-}" in ""|*[!0-9]*) ;; *) printf '%s' "$SDD_PR"; return 0 ;; esac
+  sdd_worktree
+  if [ -n "$WORKTREE_BRANCH" ]; then
+    n="$(section_body "$f" Tasks | grep -E '^###[[:space:]]+PR[[:space:]]*[0-9]+' | grep -F "\`$WORKTREE_BRANCH\`" \
+      | head -n 1 | sed -nE 's/^###[[:space:]]+PR[[:space:]]*([0-9]+).*/\1/p')"
+    [ -n "$n" ] && { printf '%s' "$n"; return 0; }
+  fi
+  for p in $prs; do
+    pr_tasks "$f" "$p" | grep -Eq '^[[:space:]]*- \[[xX]\]' && n="$p"
+  done
+  printf '%s' "${n:-$(printf '%s\n' "$prs" | head -n 1)}"
+}
+
+# pr_region <archivo> <n>: las líneas de un artefacto de revisión que son del PR <n>.
+# Un encabezado (#, ##, ###…) que nombra un `PR <m>` abre la región de ese PR; uno que
+# no nombra ninguno sigue en la región en la que está. Lo anterior al primer encabezado
+# con PR es del PR 1.
+pr_region() {
+  awk -v n="$2" '
+    BEGIN { cur = 1 }
+    /^#+[[:space:]]/ {
+      if (match($0, /(^|[^A-Za-z])PR[[:space:]]*[0-9]+/)) {
+        s = substr($0, RSTART, RLENGTH); sub(/^.*PR[[:space:]]*/, "", s); cur = s + 0
+      }
+    }
+    cur == n + 0 { print }' "$1" 2>/dev/null
+}
+
+# cited_specs: las S# que citan las tareas de stdin, en el paréntesis que sigue al T#
+# (`- [x] T3 (S2, S4–S6 + cierre) · …`). Expande rangos S4–S6 / S4-S6 / S4..S6.
+cited_specs() {
+  sed -nE 's/^[[:space:]]*- \[[ xX]\][[:space:]]*\**T[0-9]+\**[[:space:]]*\(([^)]*)\).*/\1/p' \
+    | sed -E 's/(S[0-9]+)[[:space:]]*(–|-|\.\.)[[:space:]]*S?([0-9]+)/\1~\3/g' \
+    | grep -Eo 'S[0-9]+(~[0-9]+)?' \
+    | awk -F'~' '{ a = substr($1, 2) + 0; b = ($2 == "" ? a : $2 + 0); for (i = a; i <= b && i - a < 200; i++) print "S" i }' \
+    | sort -u
+}
+
+# fail_free: quita de stdin las negaciones de FAIL («no es FAIL», «sin FAIL», «0 FAIL»,
+# «0 checks en FAIL», «ningún FAIL»), para que un renglón que las dice no cuente como FAIL.
+fail_free() {
+  sed -E 's/([Nn]o[[:space:]]+(es|son|era|fue|da|dan|cuenta[n]?[[:space:]]+como)([[:space:]]+un)?|[Ss]in|[Nn]ingún|0[[:space:]]+(checks?[[:space:]]+)?(en[[:space:]]+)?)[[:space:]]*FAIL//g'
+}
+
+# gate2_human_marks <archivo> [<n>]: las líneas `GATE 2: …` que piden un GATE 2 humano
+# sin condición. «GATE 2: humano si toca X» es la regla con la que se decide, no la
+# decisión. En una feature de varios PR, una línea que nombra PR solo cuenta para el
+# PR <n> si la frase que lo nombra dice humano.
+GATE2_COND_RE='humano[^A-Za-z]*(solo[[:space:]]+|únicamente[[:space:]]+)?(si|cuando|en[[:space:]]+caso|salvo|siempre[[:space:]]+que)([^A-Za-z]|$)'
+gate2_human_marks() {
+  local file="$1" pr="${2:-}" line body
+  [ -f "$file" ] || return 0
+  grep -Ei '^[[:space:]]*(#+[[:space:]]+|[-*][[:space:]]+)?\**GATE 2\**[[:space:]]*:' "$file" 2>/dev/null \
+  | while IFS= read -r line; do
+      body="$(printf '%s' "$line" | sed -E 's/^[^:]*:[*[:space:]]*//')"
+      if [ -n "$pr" ] && printf '%s' "$body" | grep -Eq '(^|[^A-Za-z])PR[[:space:]]*[0-9]+'; then
+        printf '%s\n' "$body" | awk '{ gsub(/\. |;/, "\n"); print }' \
+          | grep -E "(^|[^A-Za-z])PR[[:space:]]*$pr([^0-9]|\$)" | grep -Ei 'humano' \
+          | grep -Eiv "$GATE2_COND_RE" | grep -q . && printf '%s\n' "$line"
+      else
+        printf '%s' "$body" | grep -Eiq '^[`*_]*humano' && ! printf '%s' "$body" | grep -Eiq "^[\`*_]*$GATE2_COND_RE" \
+          && printf '%s\n' "$line"
+      fi
+    done
+}
+
+# unknown_shas <dir del repo>: de los tokens de stdin que parecen un sha (7 a 40
+# caracteres hexadecimales con al menos un dígito y una letra, fuera de un UUID o un
+# color), los que no son un commit de ese repositorio. Una sola llamada a git.
+unknown_shas() {
+  local repo="$1" toks
+  toks="$(LC_ALL=C tr -c '0-9A-Za-z#\n-' '\n' | grep -E '^[0-9a-f]{7,40}$' | grep -E '[0-9]' | grep -E '[a-f]' | sort -u | head -n 60)"
+  [ -n "$toks" ] || return 0
+  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  printf '%s\n' "$toks" | sed 's/$/^{commit}/' | git -C "$repo" cat-file --batch-check 2>/dev/null \
+    | sed -nE 's/^([0-9a-f]+)\^\{commit\} (missing|ambiguous)$/\1/p'
+}
+
 # Archivos del diff de la rama contra la base (origin/<base> si existe), uno por línea.
 branch_diff_files() {
   local wt="${WORKTREE_DIR:-$PROJECT_DIR}" base="$BASE_BRANCH"

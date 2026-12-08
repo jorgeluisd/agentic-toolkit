@@ -44,6 +44,7 @@ GAPS de configuración del proyecto
 INCONSISTENCIAS DEL HOOK (líneas exit≠0 con resumen en verde, copiadas literales)
 NOTAS PARA EL GATE 2 (lo que un humano debe juzgar: alcance, riesgo, migración)
 ```
+El `sha verificado` se copia de la salida de `git rev-parse HEAD`, nunca a mano. **SDD en varios PR** (`### PR <n>` en `## Tasks`): cada PR abre su propia sección con un encabezado que nombra el PR (`# PR 2 — T18–T23 (rama …)`), y cada pase nuevo va al final de esa sección con su `RESUMEN`, su `sha verificado` y su veredicto por `S#`. Solo se juzgan las `S#` que citan las tareas de ese PR. En las notas, un aviso que no es un fallo se escribe sin la palabra FAIL o con «no es FAIL»: `gate2-auto.sh` toma por FAIL cualquier otro renglón que la nombre junto a una `S#`.
 Cada FAIL trae: archivo/capa, regla rota, salida textual y una recomendación de arreglo concreta. No arregles.
 
 ## Qué NO hace

@@ -845,6 +845,8 @@ printf 'RESUMEN: 1 hallazgos (0/1/0/0) · riesgo residual: aceptable\n' > "$AF/0
 t "security con un alto es humano"         "$(g2)" 1
 printf 'RESUMEN: 1 hallazgos (0/0/1/0) · riesgo residual: requiere decisión\n' > "$AF/07-security.md"
 t "riesgo residual a decidir es humano"    "$(g2)" 1
+printf 'GATE 2: humano si el diff toca el cutover\n' > "$AF/03-design.md"
+t "una línea condicional no marca humano"  "$( (cd "$A" && env -u SDD_AUTONOMY -u SDD_BASE_BRANCH -u SDD_HUMAN_PATHS CLAUDE_PROJECT_DIR="$A" bash "$HOOKS/gate2-auto.sh" 2>&1) | grep -c 'marca el GATE 2')" 0
 printf 'RESUMEN: 1 hallazgos (0/0/0/1) · riesgo residual: aceptable\n' > "$AF/07-security.md"
 printf 'GATE 2: humano — toca el cutover\n' > "$AF/03-design.md"
 t "diseño marca GATE 2 humano"             "$(g2)" 1
@@ -952,6 +954,128 @@ git -C "$L" switch -q feat/y
 printf 'x\n' > "$L/test/a.test.ts"; git -C "$L" switch -qc feat/z develop; git -C "$L" add test; git -C "$L" commit -qm "test: add"
 t "solo tests: riesgo bajo"                "$(lsh bash "$HOOKS/review-plan.sh" | head -1)" "RIESGO: bajo"
 rm -rf "$L" "$STUB"
+sec "SDD en varios PR · gate2-auto lee solo el PR en curso"
+FIX="$(cd "$(dirname "${BASH_SOURCE[0]}")/fixtures/multi-pr" && pwd)"
+M="$(mktemp -d "${TMPDIR:-/tmp}/sdd-multi.XXXXXX")"
+git -C "$M" init -q -b develop .
+git -C "$M" config --local user.name "Dev Prueba"; git -C "$M" config --local user.email "dev@example.com"
+mkdir -p "$M/.agentic" "$M/src"
+printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\n' > "$M/.agentic/sdd-hooks.env"
+printf 'x\n' > "$M/src/a.ts"; git -C "$M" add -A; git -C "$M" commit -qm "chore: init"
+git -C "$M" switch -qc feat/agenda-atajos
+printf 'y\n' > "$M/src/atajos.ts"; git -C "$M" add -A; git -C "$M" commit -qm "feat(agenda): shortcuts"
+printf 'z\n' >> "$M/src/atajos.ts"; git -C "$M" commit -qam "fix(agenda): review"
+MF="$M/docs/sdd/0042-agenda-bloqueos"; mkdir -p "$MF"
+printf '0042-agenda-bloqueos\n' > "$(git -C "$M" rev-parse --absolute-git-dir)/sdd-current"
+printf 'full\n' > "$MF/.level"
+# sedi <archivo> <args de sed>: edición en el lugar igual en GNU y BSD, sin respaldo.
+sedi(){ local f="$1"; shift; sed "$@" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
+mfix(){ local f; for f in feature.md 06-verify.md 07-review.md 07-security.md gates.md; do
+  sed -e "s/@SHA1@/$(git -C "$M" rev-parse --short=8 HEAD~1)/g" -e "s/@SHA2@/$(git -C "$M" rev-parse --short=8 HEAD)/g" \
+      -e "s/@OLD@/$(git -C "$M" rev-parse HEAD~1)/g" -e "s/@HEAD@/$(git -C "$M" rev-parse HEAD)/g" "$FIX/$f" >| "$MF/$f"; done; }
+mg2(){ (cd "$M" && env -u SDD_AUTONOMY -u SDD_BASE_BRANCH -u SDD_HUMAN_PATHS -u SDD_HIGH_RISK_PATHS -u SDD_PR "$@" CLAUDE_PROJECT_DIR="$M" bash "$HOOKS/gate2-auto.sh" 2>&1); }
+mcode(){ mg2 "$@" >/dev/null; echo $?; }
+mfix
+t "PR 2 por la rama: gate automático"        "$(mcode)" 0
+t "el registro nombra el PR 2"               "$(grep -c '· APROBADO · PR 2 ·' "$MF/gates.md")" 1
+mfix; git -C "$M" switch -qc feat/otra-rama
+t "sin la rama: el último PR con cerradas"   "$(mcode)" 0
+git -C "$M" switch -q feat/agenda-atajos; mfix
+t "SDD_PR=1: la línea del PR 1 pide humano"  "$(mg2 SDD_PR=1 | grep -c 'humano para el PR 1')" 1
+t "SDD_PR=1: el sha del PR 1 es viejo"       "$(mg2 SDD_PR=1 | grep -c 'sha verificado en la sección del PR 1')" 1
+t "SDD_PR=3: sin sección en 06-verify"       "$(mg2 SDD_PR=3 | grep -c 'no tiene sección del PR 3')" 1
+t "la condicional de la Propuesta no cuenta" "$(mg2 SDD_PR=1 | grep -c 'humano si')" 0
+sedi "$MF/07-security.md" '/^## PR 2 — T3/,$ s|alto 0 / medio 0 / bajo 1|alto 1 / medio 0 / bajo 0|'
+t "security con etiquetas: un alto es humano" "$(mg2 | grep -c 'críticos o altos (0/1) en la sección del PR 2')" 1
+mfix; sedi "$MF/06-verify.md" 's|(S3) no es FAIL|(S3) da FAIL|'
+t "un FAIL de verdad en S3 sí cuenta"        "$(mg2 | grep -c 'FAIL en S3')" 1
+mfix
+t "«no es FAIL» no es FAIL"                  "$(mg2 | grep -c 'S3')" 0
+sedi "$MF/06-verify.md" "s|^sha verificado: $(git -C "$M" rev-parse HEAD)|sha verificado: $(git -C "$M" rev-parse HEAD~1)|"
+t "vale el último sha de la sección"         "$(mcode)" 1
+mfix; sedi "$MF/feature.md" 's|^- \[x\] T8 |- [ ] T8 |'
+t "una tarea abierta del PR 2 es humano"     "$(mg2 | grep -c 'tareas sin cerrar en feature.md (PR 2): T8')" 1
+mfix; sedi "$MF/07-review.md" 's|^RESUMEN: 0 hallazgos nuevos · 1 de 1 altos resuelto · veredicto: APROBADO|RESUMEN: 1 hallazgo · veredicto: CAMBIOS|'
+t "vale el último veredicto del review"      "$(mcode)" 1
+
+sec "SDD en varios PR · archivado de feature.md"
+mfix
+farch(){ (cd "$M" && env -u SDD_PR CLAUDE_PROJECT_DIR="$M" bash "$HOOKS/feature-archive.sh" "$@" 2>/dev/null); }
+fcode(){ farch "$@" >/dev/null; echo $?; }
+mtask(){ local o; o="$(printf '%s' "$(jq -nc --arg d "$M" '{tool_name:"Task",cwd:$d,tool_input:{subagent_type:"implementer",prompt:"Spec: docs/sdd/0042-agenda-bloqueos/feature.md (lee hasta ## Log). Haz T5; S5."}}')" \
+  | (cd "$M" && env -u SDD_PROGRESS_KEEP_TASKS CLAUDE_PROJECT_DIR="$M" bash "$HOOKS/pre-task.sh" 2>/dev/null))"
+  if [ -z "$o" ]; then echo allow; else printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision'; fi; }
+printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_PROGRESS_KEEP_TASKS=4\n' > "$M/.agentic/sdd-hooks.env"
+t "6 tareas de PR terminados: deniega"       "$(mtask)" deny
+t "PR 3 con tareas abiertas no se archiva"   "$(fcode 3)" 1
+t "una ref que no es commit no se acepta"    "$(fcode 1 deadbeef1234)" 2
+t "PR 1 se archiva con la ref del merge"     "$(farch 1 HEAD~1)" "$MF/feature-archive-PR1.md"
+t "feature.md ya no trae la subsección"      "$(grep -c '^### PR 1 — rama' "$MF/feature.md")" 0
+t "deja un resumen de una línea"             "$(grep -c "^- PR 1 · archivado: T1…T7 (3 tareas) · último commit $(git -C "$M" rev-parse --short=8 HEAD~1) · merge $(git -C "$M" rev-parse --short=12 HEAD~1) · detalle en feature-archive-PR1.md$" "$MF/feature.md")" 1
+t "el archivo conserva las tareas"           "$(grep -c '^- \[x\] T[127] ' "$MF/feature-archive-PR1.md")" 3
+t "las specs siguen en feature.md"           "$(grep -c '^S1\. ' "$MF/feature.md")" 1
+t "no se archiva dos veces"                  "$(fcode 1)" 1
+t "3 tareas terminadas: el implementer pasa" "$(mtask)" allow
+t "gate del PR 2 con el PR 1 archivado"      "$(mcode)" 0
+farch 2 >/dev/null
+t "PR 2 archivado: el gate lee su archivo"   "$(mcode SDD_PR=2)" 0
+t "dos resúmenes y el PR 3 en su lugar"      "$(awk '/^## Tasks/{on=1;next} /^## /{on=0} on' "$MF/feature.md" | grep -cE '^- PR [12] · archivado|^### PR 3')" 3
+rm -rf "$M"
+
+sec "Sha escritos por un agente · aviso si no existen"
+H="$(mktemp -d "${TMPDIR:-/tmp}/sdd-sha.XXXXXX")"
+git -C "$H" init -q -b develop .
+git -C "$H" config --local user.name "Dev Prueba"; git -C "$H" config --local user.email "dev@example.com"
+mkdir -p "$H/.agentic" "$H/docs/sdd/0001-x"; printf 'SDD_BASE_BRANCH=develop\n' > "$H/.agentic/sdd-hooks.env"
+printf 'x\n' > "$H/a.txt"; git -C "$H" add -A; git -C "$H" commit -qm "chore: init"
+HS="$(git -C "$H" rev-parse --short=8 HEAD)"
+pf(){ printf '%s' "$2" > "$1"; printf '%s' "$(jq -nc --arg p "$1" --arg c "$2" --arg d "$H" '{tool_name:"Write",cwd:$d,tool_input:{file_path:$p,content:$c}}')" \
+  | env -u SDD_ARTIFACTS_DIR CLAUDE_PROJECT_DIR="$H" bash "$HOOKS/post-file.sh" 2>/dev/null; }
+t "sha real en un artefacto: sin aviso"      "$(pf "$H/docs/sdd/0001-x/feature.md" "- [x] T1 (S1) · $HS")" ""
+t "sha inventado: aviso, no bloqueo"         "$(pf "$H/docs/sdd/0001-x/feature.md" "- [x] T1 (S1) · 9f8e7d6c5b4a" | jq -r '.hookSpecificOutput.additionalContext' | grep -c 'AVISO sha: .*9f8e7d6c5b4a')" 1
+t "un UUID o un color no son sha"            "$(pf "$H/docs/sdd/0001-x/feature.md" "id 550e8400-e29b-41d4-a716-446655440000 color #a1b2c3d")" ""
+t "fuera de los artefactos no se mira"       "$(pf "$H/a.txt" "ver 9f8e7d6c5b4a")" ""
+rep2(){ (cd "$H" && printf '%s' "$1" | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$H" bash "$HOOKS/session-report.sh" producto 2>&1 >/dev/null); }
+t "reporte con un sha inventado: avisa"      "$(rep2 'merge 9f8e7d6c5b4a listo' | grep -c 'no son commits de este repositorio: 9f8e7d6c5b4a')" 1
+t "y lo escribe igual"                       "$(grep -c '9f8e7d6c5b4a' "$H/.agentic/reports/$(date +%F)/reporte-producto.md")" 1
+t "reporte con un sha real: sin aviso"       "$(rep2 "merge $HS listo" | grep -c 'no son commits')" 0
+rm -rf "$H"
+
+sec "Reporte de sesión · --handoff imprime solo el último Handoff"
+K="$(mktemp -d "${TMPDIR:-/tmp}/sdd-handoff.XXXXXX")"
+git -C "$K" init -q -b develop .
+git -C "$K" config --local user.name "Dev Prueba"; git -C "$K" config --local user.email "dev@example.com"
+KO="$(mktemp -d "${TMPDIR:-/tmp}/sdd-handoff-out.XXXXXX")"
+mkdir -p "$K/.agentic"; printf 'SDD_BASE_BRANCH=develop\nSDD_REPORTS_DIR=%s\n' "$KO" > "$K/.agentic/sdd-hooks.env"
+printf 'x\n' > "$K/a.txt"; git -C "$K" add -A; git -C "$K" commit -qm "chore: init"
+ho(){ (cd "$K" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$K" bash "$HOOKS/session-report.sh" "$@" 2>/dev/null); }
+hcode(){ ho "$@" >/dev/null; echo $?; }
+t "sin reportes: sale 1"                     "$(hcode --handoff)" 1
+mkdir -p "$KO/2026-01-01"; printf '# Reportes de producto · 2026-01-01\n\n## 10:00:00 -0300 · develop · abc\n\nTramo.\n\n### Handoff\nViejo: seguir con T3.\n' > "$KO/2026-01-01/reporte-producto.md"
+t "sin reporte hoy: el último día con uno"   "$(ho --handoff | tail -n 1)" "Viejo: seguir con T3."
+printf 'Parada 1.\n\n### Handoff\nPrimero: T4.\n' | ho producto >/dev/null
+printf 'Parada 2.\n\n### Handoff\nSegundo: T5 en verde, sigue T6.\n\n### Otra cosa\nNo va.\n' | ho producto >/dev/null
+printf 'Parada 3, sin handoff.\n' | ho producto >/dev/null
+t "imprime el último Handoff del día"        "$(ho --handoff producto | tr '\n' '|')" "### Handoff|Segundo: T5 en verde, sigue T6.|"
+t "sin rol: el reporte más reciente"         "$(ho --handoff | sed -n 2p)" "Segundo: T5 en verde, sigue T6."
+t "rol sin reportes: sale 1"                 "$(hcode --handoff ops)" 1
+t "rol inválido: sale 2"                     "$(hcode --handoff Ops)" 2
+rm -rf "$K" "$KO"
+
+sec "Reglas de contexto en el orquestador y la skill"
+CORE="$(cd "$HOOKS/.." && pwd)"
+has(){ grep -Fq -- "$1" "$CORE/$2" && echo si || echo no; }
+for doc in ORCHESTRATOR.md ORCHESTRATOR-solo.md skills/sdd-pipeline/SKILL.md; do
+  t "$doc: Handoff con --handoff"            "$(has 'session-report.sh --handoff' "$doc")" si
+  t "$doc: solo las Tasks del PR en curso"   "$(has 'solo las Tasks del PR en curso' "$doc")" si
+  t "$doc: nunca un BACKLOG entero"          "$(has 'nunca un BACKLOG entero' "$doc")" si
+  t "$doc: lecturas largas a un subagente"   "$(has 'lecturas largas' "$doc")" si
+  t "$doc: al 60 % solo avisa"               "$(has 'llegué al 60 % de contexto; ¿cierro con handoff?' "$doc")" si
+  t "$doc: handoff solo si el humano lo pide" "$(has 'solo cuando el humano lo pide' "$doc")" si
+  t "$doc: al 60 % no escribe el Handoff"    "$(grep -E '60 %' "$CORE/$doc" | grep -Ec 'se escribe el Handoff|escribir el `### Handoff`')" 0
+  t "$doc: sha de git rev-parse o de la API" "$(has 'git rev-parse o de la API' "$doc")" si
+done
+
 sec "Reporte de sesión · append en un archivo por día y rol"
 S="$(mktemp -d "${TMPDIR:-/tmp}/sdd-report.XXXXXX")"
 git -C "$S" init -q -b develop .

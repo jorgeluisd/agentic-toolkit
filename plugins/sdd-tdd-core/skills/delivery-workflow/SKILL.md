@@ -165,6 +165,12 @@ bash ${CLAUDE_PLUGIN_ROOT}/hooks/session-report.sh <rol> <archivo-con-el-reporte
 - **Cómo:** el script agrega al final un bloque con la hora, la rama y el sha. Nunca se reescribe ni se edita lo anterior.
 - **Qué lleva:** el mismo reporte del chat, completo: lo que hizo (también fuera del repo: scripts, evidencia, consolas), el estado de checks y PR con sus sha, lo que propone y **las preguntas exactas para el humano**, numeradas.
 - **Qué no lleva:** secretos ni datos personales. El script se niega a escribir si encuentra un posible secreto, un teléfono o un correo que no sea de ejemplo ni la identidad del repo.
+- **Sha:** todo sha del reporte (commits, head del PR, merge) sale de git rev-parse o de la API (`gh pr view --json headRefOid,mergeCommit`), nunca tipeado ni de memoria. El script avisa por stderr si uno no es un commit del repositorio; un «ok» del humano atado a un sha equivocado frena el merge.
+- **Handoff:** el reporte con el que se cierra una sesión (cuando el humano pide cerrar con handoff; al 60 % de contexto la sesión solo avisa y sigue) termina con una sección `### Handoff`: hecho, en curso, próximo paso exacto, rama y sha. La sesión siguiente lee solo eso, sin abrir el archivo:
+
+```bash
+bash ${CLAUDE_PLUGIN_ROOT}/hooks/session-report.sh --handoff [<rol>]   # el último Handoff del día, o del último día con reporte
+```
 
 ## 11. Checklist
 

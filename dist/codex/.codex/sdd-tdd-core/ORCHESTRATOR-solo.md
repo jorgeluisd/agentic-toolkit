@@ -58,3 +58,14 @@ Si tu agente no ejecuta hooks en absoluto, los guardrails son reglas que leés y
 ```
 
 El `verifier` contrasta el log contra el `05-apply-progress.md`: una tarea con `TDD: ON` sin RED previo al GREEN es FAIL. Escrito a mano o por hook, el contrato es el mismo.
+
+## 6. Contexto
+
+Sin subagentes todo pasa por el mismo contexto, así que las reglas de `ORCHESTRATOR.md` §5.3 pesan el doble:
+
+- Del reporte de sesión, solo el último «Handoff»: `session-report.sh --handoff [<rol>]`.
+- De `feature.md`, solo las Tasks del PR en curso y las `S#` que citan, más `## Log`; lo demás por `grep`.
+- Del backlog, nunca un BACKLOG entero: `grep -n` de la tarjeta y del último id.
+- Las lecturas largas (diffs, logs, reviews) se acotan con `grep`, `head` o `git diff --stat`; si el agente tiene una herramienta de lectura aparte, se delegan y se guarda el resumen.
+- Al 60 % de contexto, solo avisar —una línea en el reporte y en la respuesta: «llegué al 60 % de contexto; ¿cierro con handoff?»— y seguir con lo que estabas haciendo. El handoff se escribe solo cuando el humano lo pide.
+- Todo sha que se escribe (cierre de `T#`, `sha verificado`, merge, reportes) sale de git rev-parse o de la API, nunca a mano.
