@@ -150,6 +150,29 @@ Para cambiar el umbral: SDD_PROGRESS_KEEP_TASKS en .agentic/sdd-hooks.env."
   fi
 fi
 
+# Archivado de feature.md en una SDD de varios PR, con el mismo criterio: los PR ya
+# terminados (todas sus tareas cerradas) antes del primero con tareas abiertas no le
+# sirven al implementer, que relee el documento en cada tarea. Pasadas
+# PROGRESS_KEEP_TASKS tareas así, se deniega hasta archivarlos con feature-archive.sh.
+if [ "$agent" = implementer ] && [ -z "$missing" ] && [ "$layout" = lite ] && [ -f "$dir/feature.md" ]; then
+  done_n=0; done_prs=""
+  for p in $(feature_prs "$dir/feature.md"); do
+    pt="$(pr_tasks "$dir/feature.md" "$p")"
+    printf '%s\n' "$pt" | grep -Eq '^[[:space:]]*- \[ \]' && break
+    c="$(printf '%s\n' "$pt" | grep -Ec '^[[:space:]]*- \[[xX]\]')"
+    [ "$c" -gt 0 ] || continue
+    done_n=$((done_n + c)); done_prs="$done_prs $p"
+  done
+  if [ "$done_n" -gt "$PROGRESS_KEEP_TASKS" ]; then
+    deny "GATEKEEPER: $feature/feature.md conserva $done_n tareas de PR ya terminados (PR${done_prs}; máximo $PROGRESS_KEEP_TASKS). El implementer relee el documento en cada tarea: lo entregado sale del camino igual que en la rotación de 05-apply-progress.md.
+
+Archivá cada PR terminado después de su merge (es el paso del archiver): bash <plugin>/hooks/feature-archive.sh <n> <sha del merge>. Mueve su subsección de '## Tasks' (y de '## Apply', si hay) a feature-archive-PR<n>.md y deja un resumen de una línea. El sha sale de git rev-parse o de gh pr view --json mergeCommit, nunca a mano.
+
+Para cambiar el umbral: SDD_PROGRESS_KEEP_TASKS en .agentic/sdd-hooks.env."
+    exit 0
+  fi
+fi
+
 if [ -n "$missing" ]; then
   # De qué repositorio son los artefactos que faltan. Sin decirlo, una sesión
   # anclada a otro repo lee la lista como si fuera del trabajo que pidió.

@@ -153,6 +153,8 @@ Con `SDD_AUTONOMY=auto` el humano deja de aprobar push, PR y merge de cada featu
 - GATE 1 aprobado (nivel `full`);
 - ningún ADR `PROPUESTO` en el diff, ninguna ruta de `SDD_HUMAN_PATHS`, y ningún artefacto con `GATE 2: humano` (el `proposer` y el `designer` lo escriben cuando aplica un disparador que el proyecto declara en su documento de contexto).
 
+**SDD en varios PR.** Si `feature.md` divide `## Tasks` en `### PR <n>`, el script lee solo lo del PR en curso (el que nombra la rama del worktree, o `SDD_PR=<n>`): el último `sha verificado`, `RESUMEN` y veredicto de su sección en cada artefacto, sus `T#` y las `S#` que esas tareas citan. Acepta el conteo de `07-security.md` con etiquetas (`crítico 0 / alto 0 / medio 1 / bajo 2`), no toma como FAIL un renglón que dice «no es FAIL», y una línea condicional (`GATE 2: humano si …`) no marca el gate.
+
 Si todo pasa registra la línea exacta `GATE 2 · auto · sha: <HEAD>` en `gates.md` (el contrato que leen el hook y los scripts de merge de cada proyecto), y el agente pushea, abre el PR y mergea hacia la rama base. El hook `pre-bash` solo deja pasar `gh pr merge` con ese registro para el HEAD actual, así que un commit posterior lo invalida salvo que solo toque la raíz de artefactos (versionar el propio `gates.md`); `--admin` está prohibido siempre y un merge parado en la rama base (un release `develop → main`) nunca es automático. Si algo falla, el GATE 2 es humano y el agente muestra los motivos.
 
 **PR solo de documentación.** Con `SDD_DOCS_AUTO_PATHS` configurado (p. ej. `^docs/`), un PR cuyo diff contra la rama base solo toca esas rutas —cierres de SDD, backlog, handoffs, runbooks— se mergea sin GATE 2 ni SDD. Si un solo archivo cae fuera de esas rutas, en `SDD_DOCS_HUMAN_PATHS` (por defecto, cualquier carpeta `adr/`) o en `SDD_HUMAN_PATHS`, vuelve a decidir un humano. No se escanean disparadores: en la documentación se nombran todo el tiempo y no ejecutan nada.
@@ -207,6 +209,8 @@ Si no querés que el repo acumule nada, `SDD_ARTIFACT_STORE=local` los saca del 
 Al cerrar, el `archiver` **reconcilia** la spec del change contra el spec de la **capacidad** que toca (`<raíz>/specs/<capacidad>/spec.md`, actualizado in place) y **archiva** la carpeta en `<raíz>/_archive/<fecha>-<slug>/`. Cien features no dejan cien specs vigentes: dejan las capacidades que el producto realmente tiene, más historia fuera del camino.
 
 Y un **gatekeeper** mecánico (hook sobre `Task`) impide lanzar una fase a la que le falta un insumo: sin `02-spec.md` no corre el `designer`, y sin GATE 1 aprobado en `gates.md` no corre el `implementer`. Un agente sin su insumo no falla — inventa. El gatekeeper resuelve la feature en **el repositorio del trabajo pedido**, no en el de la sesión: si el prompt del subagente nombra rutas de otro repo, exige los artefactos de ese repo y dice a cuál está anclada la sesión, en vez de mandar a producir artefactos en uno que nadie está tocando.
+
+**Ahorro de contexto.** El orquestador no abre documentos enteros: del reporte de sesión lee solo el último Handoff (`hooks/session-report.sh --handoff`), de `feature.md` solo las Tasks del PR en curso y las `S#` que citan, del backlog un `grep` de la tarjeta y del último id; las lecturas largas (diffs, logs, reviews) las hace un subagente que devuelve el resumen, y al 60 % de contexto solo avisa («llegué al 60 % de contexto; ¿cierro con handoff?») y sigue: el handoff se escribe cuando el humano lo pide. En una SDD de varios PR, el `archiver` archiva lo cerrado de cada PR después de su merge (`hooks/feature-archive.sh`), así `feature.md` no crece sin techo. Todo sha que escribe un agente sale de `git rev-parse` o de la API; `post-file` y `session-report.sh` avisan si uno no existe en el repositorio.
 
 **Los dos gates son humanos y no se pueden automatizar.** GATE 1 aprueba spec + diseño + plan + amenazas antes de que se escriba una línea de código de producción; el token literal es la palabra `acepto`. GATE 2 decide el merge. Un gate sin registro en `gates.md` no ocurrió.
 
@@ -299,7 +303,7 @@ La regla de precedencia es: la skill local de invariantes del proyecto manda sob
 
 ## Versionado
 
-Versionado semántico por plugin, más una versión del marketplace en `.claude-plugin/marketplace.json`. Cada release lleva su tag `vX.Y.Z`. Los plugins ya instalados se actualizan con:
+Versionado semántico por plugin, más una versión del marketplace en `.claude-plugin/marketplace.json`. Cada release lleva su tag `vX.Y.Z`. Qué cambió en cada una está en [`CHANGELOG.md`](CHANGELOG.md). Los plugins ya instalados se actualizan con:
 
 ```bash
 claude plugin marketplace update agentic-toolkit
@@ -310,7 +314,7 @@ claude plugin marketplace update agentic-toolkit
 ## Contribuir
 
 ```bash
-bash source/core/tests/e2e.sh            # 334 aserciones, repo de prueba descartable
+bash source/core/tests/e2e.sh            # 400 aserciones, repo de prueba descartable
 node source/core/tests/opencode-shim.mjs # el shim de OpenCode contra los hooks reales
 node bin/atk build --check                # la salida commiteada coincide con source/
 ```

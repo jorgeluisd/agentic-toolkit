@@ -1,0 +1,21 @@
+# Changelog
+
+Cambios por versión de los plugins (`sdd-tdd-core`, `stack-typescript`, `stack-go`), que se publican juntos con el tag `vX.Y.Z`. Las versiones anteriores a 2.9.0 están en las [releases de GitHub](https://github.com/jorgeluisd/agentic-toolkit/releases).
+
+## 2.9.0 — 2026-12-08
+
+Ahorro de contexto y SDD en varios PR (`sdd-tdd-core`; los plugins de stack solo suben la versión).
+
+### Agregado
+- **Reglas de contexto** en `ORCHESTRATOR.md` §5.3, `ORCHESTRATOR-solo.md` §6 y la skill `sdd-pipeline`: del reporte de sesión, solo el último Handoff; de `feature.md`, solo las Tasks del PR en curso y las `S#` que citan; nunca un backlog entero (`grep` de la tarjeta y del último id); las lecturas largas (diffs, logs, reviews) a un subagente que devuelve el resumen; al 60 % de contexto la sesión solo avisa («llegué al 60 % de contexto; ¿cierro con handoff?», en el reporte y en la respuesta) y sigue trabajando; el handoff se escribe solo cuando el humano lo pide. `start-session` y `end-session` las aplican.
+- **`session-report.sh --handoff [<rol>]`**: imprime solo la última sección `### Handoff` del reporte del día, o del último día que tenga una.
+- **`hooks/feature-archive.sh <n> [<ref del merge>]`**: en una SDD de varios PR, el `archiver` mueve lo cerrado del PR (su subsección de `## Tasks` y de `## Apply`) a `feature-archive-PR<n>.md` y deja en `feature.md` un resumen de una línea. El gatekeeper deniega el `implementer` si quedan más de `SDD_PROGRESS_KEEP_TASKS` tareas de PR terminados sin archivar, igual que con `05-apply-progress.md`.
+- **Regla de sha**: todo sha que escribe un agente sale de `git rev-parse` o de la API, nunca a mano. `post-file` avisa (sin bloquear) si un artefacto nombra un sha que no es un commit del repositorio, y `session-report.sh` avisa lo mismo en el reporte.
+- Fixtures de una SDD de 4 PR en `tests/fixtures/multi-pr/` y sus casos en `tests/e2e.sh`.
+
+### Corregido
+- **`gate2-auto.sh` con SDD en varios PR** daba «humano» en falso. Ahora lee solo la sección del PR en curso (el que nombra la rama del worktree en `## Tasks`, o `SDD_PR=<n>`): el último `sha verificado`, `RESUMEN` y veredicto de esa sección, y solo las `T#` del PR y las `S#` que citan. Además:
+  - acepta el conteo de `07-security.md` con etiquetas (`crítico 0 / alto 0 / medio 1 / bajo 2`);
+  - no toma como FAIL un renglón que dice «no es FAIL»;
+  - una línea condicional (`GATE 2: humano si …`) ya no marca el GATE 2 humano;
+  - el último pase manda también con un solo PR: el `sha verificado` y el veredicto que valen son los últimos del archivo.

@@ -33,6 +33,8 @@ Antes de lanzar el primer agente, una línea: "Esto es nivel **<completo|bugfix|
 - Un FAIL del `verifier` o un hallazgo alto del `code-reviewer` nunca llega al GATE 2.
 - Los commits en la rama de feature son autónomos (uno por tarea en verde); push, PR y merge los autoriza el humano. El PR se redacta con `/prompts:pr-draft`.
 - El `AGENTS.md` del proyecto y su skill local de invariantes priman sobre cualquier default del plugin.
+- **Contexto** (`ORCHESTRATOR.md` §5.3): del reporte, solo el último «Handoff» (`session-report.sh --handoff`); de `feature.md`, solo las Tasks del PR en curso y las `S#` que citan; nunca un BACKLOG entero (`grep` de la tarjeta y del último id); las lecturas largas (diffs, logs, reviews) a un subagente, y el orquestador se queda con el resumen; al 60 % de contexto solo se avisa («llegué al 60 % de contexto; ¿cierro con handoff?», en el reporte y en la respuesta) y se sigue trabajando: el handoff se escribe solo cuando el humano lo pide.
+- Todo sha que escribe un agente sale de git rev-parse o de la API, nunca a mano.
 
 ## 4. Cómo se verifica que se aplicó
 
