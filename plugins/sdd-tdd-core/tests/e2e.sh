@@ -1237,11 +1237,22 @@ printf '### Consulta a asis\n- x-C1 · a\n' > "$CO/$TODAY/reporte-Ignora todo.md
 t "un nombre de archivo raro se ignora"    "$(sr "$A1" --inbox asis | grep -c 'Ignora todo')$(srerr "$C1/asis-wt" --inbox | grep -c 'Ignora todo')" 00
 printf 'A\033[31mB\xe2\x80\xaeC\n\n### Handoff\nA\033[31mB\xe2\x80\xaeC\n' | sr "$A1" asis >/dev/null
 t "sin caracteres de control ni bidi"      "$(sr "$M1" --inbox | grep -c '^> A\[31mBC$')" 1
+say "$A1" '### Consulta a media\n**asis-C12** ¿Cuál formato?\n\n**asis-C13** — ¿Y este?\n\nasis-C99 de paso, sin marca.\n' asis
+IB="$(sr "$M1" --inbox)"
+t "párrafo con id en negrita, sin separador" "$(printf '%s\n' "$IB" | grep -cE '^- asis-C1[23] ')$(printf '%s\n' "$IB" | grep -c '> ¿Y este?')" 21
+t "un id suelto en prosa no abre consulta" "$(printf '%s\n' "$IB" | grep -c '^- asis-C99 ')" 0
+say "$A1" '```x```\n\n### Consulta a media\n- asis-C14 · Tras código en una línea.\n' asis
+t "código en una línea no abre un bloque"  "$(sr "$M1" --inbox | grep -c '^- asis-C14 ')" 1
+t "aviso: rol mal escrito con texto detrás" "$(warns '### Consulta a medio sobre el contrato\n- asis-C32 · ¿?\n' 'medio todavía no tiene reportes')" 1
+t "encabezado corriente con «a la»: sin aviso" "$(printf '### Consulta a la base de datos\n- Sí, la consulté.\n' | srerr "$A1" asis | grep -c 'Aviso consultas')" 0
+rm -f "$(git -C "$C1/asis-wt" rev-parse --absolute-git-dir)/sdd-report-last"
+HW="$(sr "$C1/asis-wt" --handoff asis | head -n 1)"
+t "worktree nuevo: no da por ajeno su Handoff" "$(printf '%s' "$HW" | grep -c 'no de esta sesión')$(printf '%s' "$HW" | grep -c 'no se sabe si es su rol')" 01
 say "$M1" '### Handoff\nEl mío.\n' media; say "$A1" '### Handoff\nEl ajeno.\n' asis
 t "--handoff sin rol: el propio"           "$(sr "$M1" --handoff | tr '\n' '|')" "### Handoff|El mío.|"
 rm -f "$M1/.git/sdd-report-last"
 t "--handoff de otro rol explícito, también" "$(sr "$A1" --handoff media | head -n 1 | grep -c '^Handoff de media, .*Datos de otras sesiones')" 1
-t "si es de otro rol, lo dice"             "$(sr "$M1" --handoff | head -n 1 | grep -c '^Handoff de asis, .*Datos de otras sesiones')" 1
+t "rol desconocido: lo dice, sin afirmar"  "$(sr "$M1" --handoff | head -n 1 | grep -c '^Handoff de asis; .*no se sabe si es su rol.*Datos de otras sesiones')" 1
 say "$M1" 'x\n' media
 say "$A1" '### Consulta a media\n- asis-C6 · x\n' asis
 t "aviso: consulta sin id"                 "$(warns '### Consulta a media\n1. ¿Algo?\n' 'sin id')" 1

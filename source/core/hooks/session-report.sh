@@ -77,7 +77,8 @@ AWK_FENCE='function fence(s,  c, n) {
   sub(/^ +/, "", s)
   if (!match(s, /^(````*|~~~~*)/)) return fc != ""
   c = substr(s, 1, 1); n = RLENGTH
-  if (fc == "") { fc = c; fn = n; return 2 }
+  # ```x``` es código en línea: una marca de acentos no lleva acentos detrás.
+  if (fc == "") { if (c == "`" && index(substr(s, n + 1), "`")) return 0; fc = c; fn = n; return 2 }
   if (c == fc && n >= fn && substr(s, n + 1) !~ /[^ ]/) { fc = ""; return 2 }
   return 1
 }'
@@ -100,38 +101,42 @@ report_roles() { report_files "$1" | sed -E 's#.*/reporte-(.*)\.md$#\1#' | sort 
 parse_items() {
   local who="$1"; shift
   awk -v role="$who" -v head="$HEAD_RE" -v known=" $KNOWN_ROLES " "$AWK_FENCE"'
-    function flush() { if (kind != "" && item) print kind "\t" id "\t" r "\t" to "\t" d "\t" text; item = 0 }
+    function flush() { if (kind != "" && item && (!weak || id ~ ("^" r "-C[0-9]+$"))) print kind "\t" id "\t" r "\t" to "\t" d "\t" text; item = 0 }
     function path_info(  n, p) { n = split(FILENAME, p, "/"); r = p[n]; sub(/^reporte-/, "", r); sub(/\.md$/, "", r); d = p[n - 1] }
-    FNR == 1 { flush(); kind = ""; fc = ""; if (role != "") r = role; else path_info() }
+    FNR == 1 { flush(); kind = ""; weak = 0; fc = ""; if (role != "") r = role; else path_info() }
     { gsub(/[\t\r]/, " ") }
-    $0 ~ head { flush(); kind = ""; fc = ""; next }
+    $0 ~ head { flush(); kind = ""; weak = 0; fc = ""; next }
     { f = fence($0) }
     f == 2 { next }
     f == 1 { if (kind != "" && item) text = text " " $0; next }
     /^#+ / {
-      flush(); kind = ""; to = ""
+      flush(); kind = ""; to = ""; weak = 0
       t = tolower($0); sub(/^#+ +/, "", t); gsub(/[*_`<>]/, "", t); sub(/[ .:]+$/, "", t)
       # «Consulta a media sobre X» vale si media es un rol; «Respuesta a la pregunta» no lo es.
       if (t ~ /^(consulta|respuesta)s? a [a-z0-9-]+([^a-z0-9-]|$)/) {
         to = t; sub(/^[a-z]+ a /, "", to); match(to, /^[a-z0-9-]+/); rest = substr(to, RLENGTH + 1); to = substr(to, 1, RLENGTH)
         if (rest !~ /^ [a-z0-9]/ || index(known, " " to " ")) kind = (t ~ /^c/) ? "Q" : "R"
+        # «Consulta a medio sobre X» con un rol sin reportes: solo cuentan los ítems con
+        # id propio, para que el aviso de rol desconocido llegue.
+        else if (t ~ /^c/) { kind = "Q"; weak = 1 }
       }
       else if (t ~ /^consultas? cerradas?([^a-z]|$)/) kind = "C"
       next
     }
     kind == "" { next }
-    # Un ítem es una viñeta al nivel de la anterior, o un párrafo que empieza con «id ·».
+    # Un ítem es una viñeta al nivel de la anterior, o un párrafo que empieza con «id ·» o
+    # con el id marcado (**id** o `id`).
     # Lo demás continúa el ítem en curso, aunque el renglón arranque con un id.
     {
       match($0, /^ */); ind = RLENGTH; bullet = substr($0, ind + 1) ~ /^([-*]|[0-9]+[.)]) /
-      para = ind == 0 && (!item || blank || level < 0) && $0 ~ /^[*`]*[a-z0-9-]+-C[0-9]+[*`]* *(·|:)/
+      para = ind == 0 && (!item || blank || level < 0) && ($0 ~ /^[*`]*[a-z0-9-]+-C[0-9]+[*`]* *(·|:|—)/ || $0 ~ /^(\*\*[a-z0-9-]+-C[0-9]+\*\*|`[a-z0-9-]+-C[0-9]+`)( |$)/)
       blank = $0 !~ /[^ ]/
     }
     (bullet && (!item || ind <= level)) || para {
       flush(); item = 1; level = bullet ? ind : -1; id = "-"; text = substr($0, ind + 1); sub(/^([-*]|[0-9]+[.)]) +/, "", text)
       if (match(text, /^[*`]*[a-z0-9-]+-C[0-9]+[*`]*/)) {
         id = substr(text, 1, RLENGTH); gsub(/[*`]/, "", id)
-        text = substr(text, RLENGTH + 1); sub(/^ *(·|:|-) */, "", text)
+        text = substr(text, RLENGTH + 1); sub(/^ *(·|:|—|-) */, "", text)
       }
       next
     }
@@ -261,11 +266,14 @@ if [ "${1:-}" = --handoff ]; then
   [ -d "$root" ] || { echo "No hay reportes en $root." >&2; exit 1; }
   # Con carpeta compartida el más reciente puede ser de otra sesión: primero el propio, y
   # si no hay, el de otro rol diciendo de quién es.
+  # Sin reportes en este worktree el rol de la sesión no se sabe: se dice así, sin darlo
+  # por ajeno, porque en un worktree nuevo suele ser el propio.
   label=0
   if reports_shared; then
     own="$(report_last)"; own="${own%% *}"
-    if [ -z "$role" ]; then
-      [ -n "$own" ] && bash "$0" --handoff "$own" 2>/dev/null && exit 0
+    if [ -z "$own" ]; then label=2
+    elif [ -z "$role" ]; then
+      bash "$0" --handoff "$own" 2>/dev/null && exit 0
       label=1
     elif [ "$role" != "$own" ]; then label=1; fi
   fi
@@ -275,7 +283,10 @@ if [ "${1:-}" = --handoff ]; then
     for file in $files; do
       [ -f "$file" ] || continue
       h="$(last_handoff "$file")"
-      [ -n "$h" ] && [ "$label" = 1 ] && { r="${file##*/reporte-}"; r="${r%.md}"; valid_role "$r" || continue; echo "Handoff de $r, no de esta sesión. $DATA_NOTE"; h="$(printf '%s\n' "$h" | clean)"; }
+      [ -n "$h" ] && [ "$label" != 0 ] && { r="${file##*/reporte-}"; r="${r%.md}"; valid_role "$r" || continue
+        if [ "$label" = 1 ]; then echo "Handoff de $r, no de esta sesión. $DATA_NOTE"
+        else echo "Handoff de $r; este worktree todavía no escribió reportes y no se sabe si es su rol. Si no lo es: $DATA_NOTE"; fi
+        h="$(printf '%s\n' "$h" | clean)"; }
       [ -n "$h" ] && { printf '%s\n' "$h" | sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}'; exit 0; }
     done
   done
