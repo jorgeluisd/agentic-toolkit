@@ -2,6 +2,14 @@
 
 Cambios por versión de los plugins (`sdd-tdd-core`, `stack-typescript`, `stack-go`), que se publican juntos con el tag `vX.Y.Z`. Las versiones anteriores a 2.9.0 están en las [releases de GitHub](https://github.com/jorgeluisd/agentic-toolkit/releases).
 
+## 2.10.1 — 2026-12-17
+
+Tamaño revisable (`sdd-tdd-core`; los plugins de stack solo suben la versión).
+
+### Agregado
+- **`code-reviewer`, punto 10**: tamaño revisable. Referencias de ~400 líneas por archivo, ~50 por función (~70 en Go) y ~800 de diff por PR, con 25 % de tolerancia. Por encima, hallazgo medio que dice por dónde partir; nunca alto solo por tamaño. No cuentan el código generado, las migraciones, los fixtures ni las tablas de casos; en el diff del PR, tampoco los tests. No va al lint.
+- **`implementer`, regla 10**: parte el archivo o la función al pasar esas referencias, dentro del alcance de la tarea.
+
 ## 2.10.0 — 2026-12-17
 
 Coordinación entre sesiones por el reporte (`sdd-tdd-core`; los plugins de stack solo suben la versión). Todo se activa únicamente con carpeta compartida: `SDD_REPORTS_DIR` definida y fuera del repo. Sin ella el comportamiento es el de 2.9.0, salvo lo de «Corregido».
