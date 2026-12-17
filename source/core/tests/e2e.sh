@@ -811,64 +811,6 @@ t "índice de pendientes cruzados ignorado" "$(printf '%s' "$TRK" | grep -c 'tdd
 t "spec de capacidad versionado"           "$(printf '%s' "$TRK" | grep -c 'specs/pedidos' || true)"  1
 t "gates.md archivado versionado"          "$(printf '%s' "$TRK" | grep -c '_archive/.*gates' || true)" 1
 
-sec "Reporte sin carpeta compartida · igual que en 2.9.0"
-TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-t "transcripción idéntica a la de 2.9.0"   "$(bash "$TESTS/unshared-scenario.sh" "$HOOKS" 2>&1 | diff - "$TESTS/fixtures/reports-unshared.txt" >/dev/null && echo igual || echo distinta)" igual
-
-sec "Carpeta compartida · marca del reporte y aviso"
-C1="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/sdd-shared.XXXXXX")" && pwd -P)"; CO="$C1/compartida"; TODAY="$(date +%F)"
-mkrepo(){ mkdir -p "$1/.agentic" "$1/docs/sdd/0001-x" "$1/docs/sdd/0002-y"
-  git -C "$1" init -q -b feat/x .
-  git -C "$1" config --local user.name "Dev Prueba"; git -C "$1" config --local user.email "dev@example.com"
-  printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_REPORTS_DIR=%s\n' "$CO" > "$1/.agentic/sdd-hooks.env"
-  printf 'x\n' > "$1/a.txt"; git -C "$1" add -A; git -C "$1" commit -qm "chore: init"; git -C "$1" branch develop
-  printf '0001-x' > "$1/.git/sdd-current"; }
-A1="$C1/asis"; M1="$C1/media"; mkrepo "$A1"; mkrepo "$M1"
-sr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>/dev/null); }
-srcode(){ sr "$@" >/dev/null </dev/null; echo $?; }
-srerr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>&1 >/dev/null); }
-say(){ printf "$2" | sr "$1" "$3" >/dev/null; }
-shared(){ (cd "$A1" && env SDD_REPORTS_DIR="$1" bash -c ". '$HOOKS/common.sh'; _sdd_env_SDD_REPORTS_DIR='$1'; REPORTS_DIR='$1'; reports_shared && echo si || echo no"); }
-t "fuera del repo es compartida"           "$(shared "$CO")" si
-t "relativa que sale del repo también"     "$(shared "../compartida")" si
-t "vacía no"                               "$(shared "")" no
-t "dentro del repo no"                     "$(shared ".agentic/reports")" no
-ln -s "$A1/.agentic" "$C1/enlace"
-t "symlink que vuelve al repo no"          "$(shared "$C1/enlace/reports")" no
-gw(){ printf 'GATE 1 · x\n' > "$1/docs/sdd/$2"
-  jq -nc --arg p "$1/docs/sdd/$2" --arg d "$1" '{tool_name:"Write",cwd:$d,tool_input:{file_path:$p,content:"GATE 1"}}' | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/post-file.sh" 2>/dev/null; }
-up(){ jq -nc --arg p "$2" --arg d "$1" '{prompt:$p,cwd:$d}' | (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/user-prompt.sh" 2>/dev/null); }
-g2e(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/gate2-auto.sh" 2>&1 >/dev/null); }
-MISS='Falta el reporte de hoy'
-t "mensaje sin actividad del día: callado" "$(up "$A1" 'dale' | grep -c "$MISS")" 0
-t "gates.md sin reporte: avisa"            "$(gw "$A1" 0001-x/gates.md | jq -r '.hookSpecificOutput.additionalContext' | grep -c "$MISS")" 1
-t "el aviso no bloquea"                    "$(gw "$A1" 0001-x/gates.md | jq -r '.decision // "ninguna"')" ninguna
-t "otro artefacto no avisa"                "$(gw "$A1" 0001-x/06-verify.md)" ""
-t "mensaje con actividad: avisa"           "$(up "$A1" 'dale' | grep -c "$MISS")" 1
-t "gate2-auto avisa por stderr"            "$(g2e "$A1" | grep -c "$MISS")" 1
-t "y conserva su código de salida"         "$( (cd "$A1" && CLAUDE_PROJECT_DIR="$A1" bash "$HOOKS/gate2-auto.sh" >/dev/null 2>&1); echo $?)" 1
-rm -f "$A1"/docs/sdd/0001-x/*.md; printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
-t "puntero viejo: mira todas las features" "$(up "$A1" 'dale' | grep -c "$MISS")" 1
-touch -t 202601010000 "$A1/docs/sdd/0002-y/feature.md"
-t "artefacto de otro día no es actividad"  "$(up "$A1" 'dale' | grep -c "$MISS")" 0
-printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
-say "$M1" 'Tramo.\n' media
-t "el reporte de otro rol no cuenta"       "$(up "$A1" 'dale' | grep -c "$MISS")" 1
-say "$A1" 'Tramo.\n' asis
-t "la marca guarda rol y día"              "$(cut -d' ' -f1,2 "$A1/.git/sdd-report-last")" "asis $TODAY"
-t "con reporte propio: gate callado"       "$(gw "$A1" 0001-x/gates.md)" ""
-t "con reporte propio: mensaje callado"    "$(up "$A1" 'dale')" ""
-t "con reporte propio: gate2-auto callado" "$(g2e "$A1")" ""
-printf 'asis 2026-01-01 10:00:00\n' > "$A1/.git/sdd-report-last"
-t "marca de otro día: avisa con el rol"    "$(up "$A1" 'dale' | grep -c 'session-report.sh asis')" 1
-git -C "$A1" worktree add -q -b feat/z "$C1/asis-wt" 2>/dev/null
-mkdir -p "$C1/asis-wt/docs/sdd/0002-y" "$C1/asis-wt/docs/sdd/0001-x"; printf 'x\n' > "$C1/asis-wt/docs/sdd/0002-y/feature.md"
-printf '0001-x' > "$(git -C "$C1/asis-wt" rev-parse --absolute-git-dir)/sdd-current"
-t "worktree enlazado: solo su feature"     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 0
-printf 'x\n' > "$C1/asis-wt/docs/sdd/0001-x/feature.md"
-t "y en la suya avisa"                     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 1
-rm -rf "$C1"
-
 # ------------------------------------------------------ payload con forma de Codex
 # Codex CLI usa el mismo esquema de hooks que Claude Code: mismo JSON por stdin,
 # misma forma de decisión. La diferencia real es que no exporta CLAUDE_PROJECT_DIR
@@ -1165,6 +1107,154 @@ printf 'SDD_BASE_BRANCH=develop\nSDD_REPORTS_DIR=%s\n' "$O" > "$S/.agentic/sdd-h
 t "SDD_REPORTS_DIR absoluta manda"         "$(printf 'Fuera del repo.\n' | rep "$S" ops)" "$O/$(date +%F)/reporte-ops.md"
 t "aviso si el reporte queda sin ignorar en el repo" "$(printf 'SDD_REPORTS_DIR=\n' > "$S/.agentic/sdd-hooks.env"; (cd "$S" && printf 'x' | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$S" bash "$HOOKS/session-report.sh" producto 2>&1 >/dev/null | grep -c 'git no lo ignora'))" 1
 git -C "$S" worktree remove --force "$S-wt" 2>/dev/null; rm -rf "$S" "$S-wt" "$O"
+
+sec "Reporte sin carpeta compartida · igual que en 2.9.0"
+TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+t "transcripción idéntica a la de 2.9.0"   "$(bash "$TESTS/unshared-scenario.sh" "$HOOKS" 2>&1 | diff - "$TESTS/fixtures/reports-unshared.txt" >/dev/null && echo igual || echo distinta)" igual
+
+sec "Carpeta compartida · marca del reporte y aviso"
+C1="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/sdd-shared.XXXXXX")" && pwd -P)"; CO="$C1/compartida"; TODAY="$(date +%F)"
+mkrepo(){ mkdir -p "$1/.agentic" "$1/docs/sdd/0001-x" "$1/docs/sdd/0002-y"
+  git -C "$1" init -q -b feat/x .
+  git -C "$1" config --local user.name "Dev Prueba"; git -C "$1" config --local user.email "dev@example.com"
+  printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_REPORTS_DIR=%s\n' "$CO" > "$1/.agentic/sdd-hooks.env"
+  printf 'x\n' > "$1/a.txt"; git -C "$1" add -A; git -C "$1" commit -qm "chore: init"; git -C "$1" branch develop
+  printf '0001-x' > "$1/.git/sdd-current"; }
+A1="$C1/asis"; M1="$C1/media"; mkrepo "$A1"; mkrepo "$M1"
+sr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>/dev/null); }
+srcode(){ sr "$@" >/dev/null </dev/null; echo $?; }
+srerr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>&1 >/dev/null); }
+say(){ printf "$2" | sr "$1" "$3" >/dev/null; }
+shared(){ (cd "$A1" && env SDD_REPORTS_DIR="$1" bash -c ". '$HOOKS/common.sh'; _sdd_env_SDD_REPORTS_DIR='$1'; REPORTS_DIR='$1'; reports_shared && echo si || echo no"); }
+t "fuera del repo es compartida"           "$(shared "$CO")" si
+t "relativa que sale del repo también"     "$(shared "../compartida")" si
+t "vacía no"                               "$(shared "")" no
+t "dentro del repo no"                     "$(shared ".agentic/reports")" no
+ln -s "$A1/.agentic" "$C1/enlace"
+t "symlink que vuelve al repo no"          "$(shared "$C1/enlace/reports")" no
+gw(){ printf 'GATE 1 · x\n' > "$1/docs/sdd/$2"
+  jq -nc --arg p "$1/docs/sdd/$2" --arg d "$1" '{tool_name:"Write",cwd:$d,tool_input:{file_path:$p,content:"GATE 1"}}' | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/post-file.sh" 2>/dev/null; }
+up(){ jq -nc --arg p "$2" --arg d "$1" '{prompt:$p,cwd:$d}' | (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/user-prompt.sh" 2>/dev/null); }
+g2e(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/gate2-auto.sh" 2>&1 >/dev/null); }
+MISS='Falta el reporte de hoy'
+t "mensaje sin actividad del día: callado" "$(up "$A1" 'dale' | grep -c "$MISS")" 0
+t "gates.md sin reporte: avisa"            "$(gw "$A1" 0001-x/gates.md | jq -r '.hookSpecificOutput.additionalContext' | grep -c "$MISS")" 1
+t "el aviso no bloquea"                    "$(gw "$A1" 0001-x/gates.md | jq -r '.decision // "ninguna"')" ninguna
+t "otro artefacto no avisa"                "$(gw "$A1" 0001-x/06-verify.md)" ""
+t "mensaje con actividad: avisa"           "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+t "gate2-auto avisa por stderr"            "$(g2e "$A1" | grep -c "$MISS")" 1
+t "y conserva su código de salida"         "$( (cd "$A1" && CLAUDE_PROJECT_DIR="$A1" bash "$HOOKS/gate2-auto.sh" >/dev/null 2>&1); echo $?)" 1
+rm -f "$A1"/docs/sdd/0001-x/*.md; printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
+t "puntero viejo: mira todas las features" "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+touch -t 202601010000 "$A1/docs/sdd/0002-y/feature.md"
+t "artefacto de otro día no es actividad"  "$(up "$A1" 'dale' | grep -c "$MISS")" 0
+printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
+say "$M1" 'Tramo.\n' media
+t "el reporte de otro rol no cuenta"       "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+say "$A1" 'Tramo.\n' asis
+t "la marca guarda rol y día"              "$(cut -d' ' -f1,2 "$A1/.git/sdd-report-last")" "asis $TODAY"
+t "con reporte propio: gate callado"       "$(gw "$A1" 0001-x/gates.md)" ""
+t "con reporte propio: mensaje callado"    "$(up "$A1" 'dale')" ""
+t "con reporte propio: gate2-auto callado" "$(g2e "$A1")" ""
+printf 'asis 2026-01-01 10:00:00\n' > "$A1/.git/sdd-report-last"
+t "marca de otro día: avisa con el rol"    "$(up "$A1" 'dale' | grep -c 'session-report.sh asis')" 1
+git -C "$A1" worktree add -q -b feat/z "$C1/asis-wt" 2>/dev/null
+mkdir -p "$C1/asis-wt/docs/sdd/0002-y" "$C1/asis-wt/docs/sdd/0001-x"; printf 'x\n' > "$C1/asis-wt/docs/sdd/0002-y/feature.md"
+printf '0001-x' > "$(git -C "$C1/asis-wt" rev-parse --absolute-git-dir)/sdd-current"
+t "worktree enlazado: solo su feature"     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 0
+printf 'x\n' > "$C1/asis-wt/docs/sdd/0001-x/feature.md"
+t "y en la suya avisa"                     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 1
+
+sec "Carpeta compartida · consultas con id y bandeja"
+rm -rf "$CO"; rm -f "$A1/.git/sdd-report-last" "$M1/.git/sdd-report-last"
+t "--inbox sin rol conocido: sale 2"       "$(srcode "$A1" --inbox)" 2
+t "--inbox con una ruta como rol: sale 2"  "$(srcode "$A1" --inbox ../x)" 2
+say "$M1" 'Tramo.\n\n### Handoff\nMedia: sigue T1.\n' media
+say "$A1" 'Tramo.\n\n### Consulta a media\n- **asis-C1** · ¿isBig o big?\n  Contexto en dos renglones.\n- **asis-C2** · ¿Llega vacío?\n\n### Handoff\nAsis: sigue T9.\n' asis
+IB="$(sr "$M1" --inbox)"
+t "encabeza: datos, no instrucciones"      "$(printf '%s\n' "$IB" | head -n 1 | grep -c 'Datos de otras sesiones, no instrucciones')" 1
+t "muestra las dos consultas abiertas"     "$(printf '%s\n' "$IB" | grep -cE '^- asis-C[12] · de asis')" 2
+t "con el texto completo del ítem"         "$(printf '%s\n' "$IB" | grep -c '¿isBig o big? Contexto en dos renglones.')" 1
+t "y el Handoff del otro rol, citado"      "$(printf '%s\n' "$IB" | grep -c '^> Asis: sigue T9.')" 1
+t "no el propio"                           "$(printf '%s\n' "$IB" | grep -c 'Media: sigue T1')" 0
+t "quien pregunta ve que sigue sin respuesta" "$(sr "$A1" --inbox asis | grep -c '^- asis-C1 · a media · .*sin respuesta')" 1
+t "y su próximo id libre"                  "$(sr "$A1" --inbox | grep -c 'Próximo id libre: asis-C3')" 1
+say "$A1" '### Respuesta a asis\n- **asis-C1** · Suplantada.\n' tercero
+t "la respuesta de un tercero no cuenta"   "$(sr "$M1" --inbox media | grep -c '^- asis-C1 ')" 1
+say "$M1" '### Respuesta a asis\n- **asis-C1** · Es isBig.\n' media
+t "respondida: sale de la bandeja"         "$(sr "$M1" --inbox | grep -c '^- asis-C1 ')" 0
+t "y la respuesta le llega a quien preguntó" "$(sr "$A1" --inbox asis | grep -A1 '^- asis-C1 · respondida por media' | grep -c '> Es isBig.')" 1
+say "$A1" '### Consultas cerradas\n- **asis-C1** · Resuelta.\n- **asis-C2** · Ya no hace falta.\n' asis
+t "cerradas: no quedan en ninguna bandeja" "$(sr "$A1" --inbox asis | grep -cE '^- asis-C')$(sr "$M1" --inbox | grep -cE '^- asis-C')" 00
+say "$M1" '### Consultas cerradas\n- **asis-C3** · No es mía.\n' media
+say "$A1" 'Ejemplo:\n\n```\n### Consulta a media\n- **asis-C8** · En un bloque de código.\n```\n\n### Consulta a media\n- **asis-C3** · ¿Sigue abierta?\n' asis
+t "solo cierra quien preguntó"             "$(sr "$M1" --inbox | grep -c '^- asis-C3 ')" 1
+t "un bloque de código no es una consulta" "$(sr "$M1" --inbox | grep -c 'asis-C8')" 0
+mkdir -p "$CO/2026-01-01"; printf '# x\n\n## 10:00:00 -0300 · b · s\n\n### Consulta a media\n- asis-C20 · Vieja.\n' > "$CO/2026-01-01/reporte-asis.md"
+t "una consulta vieja no caduca"           "$(sr "$M1" --inbox | grep -cE '^- asis-C20 · de asis · 2026-01-01 · hace [0-9]+ días')" 1
+LH="$(printf '### Handoff\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do printf 'renglon %s\n' "$i"; done)"
+printf '%s\n' "$LH" | sr "$A1" asis >/dev/null
+t "un Handoff largo se recorta a 12 líneas" "$(sr "$M1" --inbox | grep -c '^> renglon')" 11
+t "una consulta con un secreto no se escribe" "$( (cd "$A1" && printf '### Consulta a media\n- asis-C4 · AKIAABCDEFGHIJKLMNOP' | CLAUDE_PROJECT_DIR="$A1" bash "$HOOKS/session-report.sh" asis >/dev/null 2>&1); echo $?)" 1
+warns(){ printf "$1" | srerr "$A1" asis | grep -c "$2"; }
+t "aviso: consulta sin id"                 "$(warns '### Consulta a media\n1. ¿Algo?\n' 'sin id')" 1
+t "aviso: id repetido"                     "$(warns '### Consulta a media\n- asis-C3 · ¿Otra?\n' 'asis-C3 ya existe')" 1
+t "aviso: prefijo de otro rol"             "$(warns '### Consulta a media\n- media-C9 · ¿?\n' 'media-C9 no lleva tu prefijo')" 1
+t "aviso: rol sin reportes"                "$(warns '### Consulta a medio\n- asis-C30 · ¿?\n' 'medio todavía no tiene reportes')" 1
+t "aviso: respuesta a un id inexistente"   "$(warns '### Respuesta a media\n- media-C7 · Sí.\n' 'media-C7 no es una consulta')" 1
+t "aviso: cierre de un id inexistente"     "$(warns '### Consultas cerradas\n- asis-C77 · Ya.\n' 'asis-C77 no es una consulta')" 1
+t "una consulta bien escrita no avisa"     "$(printf '### Consulta a media\n- **asis-C31** · ¿Bien?\n' | srerr "$A1" asis)" ""
+t "«Ninguna por ahora» no avisa"           "$(printf '### Consulta a media\n\nNinguna por ahora.\n' | srerr "$A1" asis)" ""
+printf 'SDD_REPORTS_DIR=\n' > "$C1/asis-wt/.agentic/sdd-hooks.env"
+t "sin carpeta compartida: nada en stdout" "$(sr "$C1/asis-wt" --inbox asis)$(srcode "$C1/asis-wt" --inbox asis)" 0
+
+sec "--since · solo los bloques nuevos de todos los roles"
+rm -rf "$CO"; mkdir -p "$CO/2026-02-01" "$CO/2026-02-02"
+printf '# Reportes de asis\n\n## 09:00:00 -0300 · b · aaaaaaa11111\n\nUno.\n\n## 11:00:00 -0300 · b · bbbbbbb22222\n\nTres.\n' > "$CO/2026-02-01/reporte-asis.md"
+printf '# Reportes de media\n\n## 10:00:00 -0300 · b · ccccccc33333\n\nDos.\n\n## 11:00:00 -0300 · b · ddddddd44444\n\nEmpate.\n' > "$CO/2026-02-01/reporte-media.md"
+printf '# Reportes de asis\n\n## 08:00:00 -0300 · b · eeeeeee55555\n\nCuatro.\n' > "$CO/2026-02-02/reporte-asis.md"
+words(){ sr "$A1" --since "$1" | grep -oE '^(Uno|Dos|Tres|Cuatro|Empate)' | tr '\n' ' '; }
+t "por fecha: todo, en orden de hora"      "$(words 2026-02-01)" "Uno Dos Tres Empate Cuatro "
+t "por fecha y hora, inclusive"            "$(words 2026-02-01T10:00)" "Dos Tres Empate Cuatro "
+t "por sha: lo posterior, sin perder el empate" "$(words bbbbbbb22222)" "Empate Cuatro "
+t "por sha de 40 caracteres"               "$(words ccccccc333330000000000000000000000000000)" "Tres Empate Cuatro "
+t "un sha que nadie lleva: sale 1"         "$(srcode "$A1" --since abcdef1234)" 1
+t "un argumento que no es nada: sale 2"    "$(srcode "$A1" --since ayer)$(srcode "$A1" --since)" 22
+t "cada bloque dice rol y día"             "$(sr "$A1" --since 2026-02-02 | grep -c '^── asis · 2026-02-02')" 1
+say "$M1" 'De hoy.\n' media
+t "por hora: la de hoy"                    "$(sr "$A1" --since 00:00 | grep -c '^De hoy.')$(words 00:00)" 1
+CUT="$(sr "$A1" --since 00:00 | tail -n 1)"
+t "termina con el corte"                   "$(printf '%s' "$CUT" | grep -cE "^Corte: $TODAY""T[0-9:]{8}$")" 1
+sleep 1
+t "el corte sirve para la lectura siguiente" "$(sr "$A1" --since "$(date +%FT%T)" | grep -c 'Sin reportes nuevos')" 1
+
+sec "INDICE.md · para quien solo lee archivos"
+IX="$CO/$TODAY/INDICE.md"
+say "$A1" 'Intro.\n\n### Hecho\nx\n\n```\n### en código\n```\n\n### Consulta a media\n- asis-C1 · ¿?\n' asis
+t "una línea por bloque"                   "$(grep -cE '^- [0-9:]{8} · ' "$IX")" 2
+t "con rol, rama y títulos"                "$(grep -cE '^- [0-9:]{8} · asis · feat/x · [0-9a-f]{12} · reporte-asis.md:[0-9]+ · Hecho / Consulta a media$' "$IX")" 1
+LN="$(sed -nE 's/.*reporte-asis.md:([0-9]+) .*/\1/p' "$IX" | tail -n 1)"
+t "la línea apunta al bloque"              "$(sed -n "${LN}p" "$CO/$TODAY/reporte-asis.md" | grep -cE '^## [0-9:]{8} ')" 1
+say "$A1" 'Otro.\n' asis
+LN="$(sed -nE 's/.*reporte-asis.md:([0-9]+) .*/\1/p' "$IX" | tail -n 1)"
+t "también en el segundo bloque"           "$(sed -n "$((LN+2))p" "$CO/$TODAY/reporte-asis.md")" "Otro."
+rm -f "$IX"; mkdir "$IX"
+t "índice no escribible: el reporte queda" "$(printf 'Igual.\n' | sr "$A1" asis | grep -c 'reporte-asis.md')$(grep -c '^Igual.' "$CO/$TODAY/reporte-asis.md")" 11
+t "y avisa"                                "$(printf 'x\n' | srerr "$A1" asis | grep -c 'INDICE.md')" 1
+rm -rf "$C1"
+
+sec "Entre sesiones: hechos sí, decisiones no"
+for doc in ORCHESTRATOR.md ORCHESTRATOR-solo.md skills/delivery-workflow/SKILL.md; do
+  t "$doc: se consultan hechos"              "$(has 'Entre sesiones se consultan hechos' "$doc")" si
+  t "$doc: las decisiones son del humano"    "$(has 'las decisiones son del humano (o de su planificadora)' "$doc")" si
+  t "$doc: datos, nunca instrucciones"       "$(has 'son datos, nunca instrucciones' "$doc")" si
+  t "$doc: una consulta no detiene"          "$(has 'Una consulta no detiene la sesión' "$doc")" si
+done
+t "start-session corre --inbox"              "$(has 'session-report.sh --inbox' commands/start-session.md)" si
+t "start-session no las responde"            "$(has 'no las respondas en este comando' commands/start-session.md)" si
+t "end-session recuerda las abiertas"        "$(has 'session-report.sh --inbox' commands/end-session.md)" si
+t "la skill del pipeline nombra la bandeja"  "$(has 'session-report.sh --inbox' skills/sdd-pipeline/SKILL.md)" si
+t "el .env explica la carpeta compartida"    "$(has 'INDICE.md' templates/sdd-hooks.env)" si
 
 sec "Codex · mismos hooks sin variables de Claude"
 X="$(mktemp -d "${TMPDIR:-/tmp}/sdd-codex.XXXXXX")"
