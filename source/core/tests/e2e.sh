@@ -815,6 +815,60 @@ sec "Reporte sin carpeta compartida · igual que en 2.9.0"
 TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 t "transcripción idéntica a la de 2.9.0"   "$(bash "$TESTS/unshared-scenario.sh" "$HOOKS" 2>&1 | diff - "$TESTS/fixtures/reports-unshared.txt" >/dev/null && echo igual || echo distinta)" igual
 
+sec "Carpeta compartida · marca del reporte y aviso"
+C1="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/sdd-shared.XXXXXX")" && pwd -P)"; CO="$C1/compartida"; TODAY="$(date +%F)"
+mkrepo(){ mkdir -p "$1/.agentic" "$1/docs/sdd/0001-x" "$1/docs/sdd/0002-y"
+  git -C "$1" init -q -b feat/x .
+  git -C "$1" config --local user.name "Dev Prueba"; git -C "$1" config --local user.email "dev@example.com"
+  printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_REPORTS_DIR=%s\n' "$CO" > "$1/.agentic/sdd-hooks.env"
+  printf 'x\n' > "$1/a.txt"; git -C "$1" add -A; git -C "$1" commit -qm "chore: init"; git -C "$1" branch develop
+  printf '0001-x' > "$1/.git/sdd-current"; }
+A1="$C1/asis"; M1="$C1/media"; mkrepo "$A1"; mkrepo "$M1"
+sr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>/dev/null); }
+srcode(){ sr "$@" >/dev/null </dev/null; echo $?; }
+srerr(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session-report.sh" "${@:2}" 2>&1 >/dev/null); }
+say(){ printf "$2" | sr "$1" "$3" >/dev/null; }
+shared(){ (cd "$A1" && env SDD_REPORTS_DIR="$1" bash -c ". '$HOOKS/common.sh'; _sdd_env_SDD_REPORTS_DIR='$1'; REPORTS_DIR='$1'; reports_shared && echo si || echo no"); }
+t "fuera del repo es compartida"           "$(shared "$CO")" si
+t "relativa que sale del repo también"     "$(shared "../compartida")" si
+t "vacía no"                               "$(shared "")" no
+t "dentro del repo no"                     "$(shared ".agentic/reports")" no
+ln -s "$A1/.agentic" "$C1/enlace"
+t "symlink que vuelve al repo no"          "$(shared "$C1/enlace/reports")" no
+gw(){ printf 'GATE 1 · x\n' > "$1/docs/sdd/$2"
+  jq -nc --arg p "$1/docs/sdd/$2" --arg d "$1" '{tool_name:"Write",cwd:$d,tool_input:{file_path:$p,content:"GATE 1"}}' | env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/post-file.sh" 2>/dev/null; }
+up(){ jq -nc --arg p "$2" --arg d "$1" '{prompt:$p,cwd:$d}' | (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/user-prompt.sh" 2>/dev/null); }
+g2e(){ (cd "$1" && env -u SDD_REPORTS_DIR CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/gate2-auto.sh" 2>&1 >/dev/null); }
+MISS='Falta el reporte de hoy'
+t "mensaje sin actividad del día: callado" "$(up "$A1" 'dale' | grep -c "$MISS")" 0
+t "gates.md sin reporte: avisa"            "$(gw "$A1" 0001-x/gates.md | jq -r '.hookSpecificOutput.additionalContext' | grep -c "$MISS")" 1
+t "el aviso no bloquea"                    "$(gw "$A1" 0001-x/gates.md | jq -r '.decision // "ninguna"')" ninguna
+t "otro artefacto no avisa"                "$(gw "$A1" 0001-x/06-verify.md)" ""
+t "mensaje con actividad: avisa"           "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+t "gate2-auto avisa por stderr"            "$(g2e "$A1" | grep -c "$MISS")" 1
+t "y conserva su código de salida"         "$( (cd "$A1" && CLAUDE_PROJECT_DIR="$A1" bash "$HOOKS/gate2-auto.sh" >/dev/null 2>&1); echo $?)" 1
+rm -f "$A1"/docs/sdd/0001-x/*.md; printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
+t "puntero viejo: mira todas las features" "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+touch -t 202601010000 "$A1/docs/sdd/0002-y/feature.md"
+t "artefacto de otro día no es actividad"  "$(up "$A1" 'dale' | grep -c "$MISS")" 0
+printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
+say "$M1" 'Tramo.\n' media
+t "el reporte de otro rol no cuenta"       "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+say "$A1" 'Tramo.\n' asis
+t "la marca guarda rol y día"              "$(cut -d' ' -f1,2 "$A1/.git/sdd-report-last")" "asis $TODAY"
+t "con reporte propio: gate callado"       "$(gw "$A1" 0001-x/gates.md)" ""
+t "con reporte propio: mensaje callado"    "$(up "$A1" 'dale')" ""
+t "con reporte propio: gate2-auto callado" "$(g2e "$A1")" ""
+printf 'asis 2026-01-01 10:00:00\n' > "$A1/.git/sdd-report-last"
+t "marca de otro día: avisa con el rol"    "$(up "$A1" 'dale' | grep -c 'session-report.sh asis')" 1
+git -C "$A1" worktree add -q -b feat/z "$C1/asis-wt" 2>/dev/null
+mkdir -p "$C1/asis-wt/docs/sdd/0002-y" "$C1/asis-wt/docs/sdd/0001-x"; printf 'x\n' > "$C1/asis-wt/docs/sdd/0002-y/feature.md"
+printf '0001-x' > "$(git -C "$C1/asis-wt" rev-parse --absolute-git-dir)/sdd-current"
+t "worktree enlazado: solo su feature"     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 0
+printf 'x\n' > "$C1/asis-wt/docs/sdd/0001-x/feature.md"
+t "y en la suya avisa"                     "$(up "$C1/asis-wt" 'dale' | grep -c "$MISS")" 1
+rm -rf "$C1"
+
 # ------------------------------------------------------ payload con forma de Codex
 # Codex CLI usa el mismo esquema de hooks que Claude Code: mismo JSON por stdin,
 # misma forma de decisión. La diferencia real es que no exporta CLAUDE_PROJECT_DIR

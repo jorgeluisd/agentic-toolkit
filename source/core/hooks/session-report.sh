@@ -87,11 +87,13 @@ bad="$(printf '%s' "$body" | unknown_shas "${WORKTREE_DIR:-$PROJECT_DIR}" | tr '
 
 root="$(reports_root)"
 day="$(date +%F)"
+now="$(date '+%H:%M:%S %z')"
 file="$root/$day/reporte-$role.md"
 mkdir -p "$root/$day" || { echo "No se pudo crear $root/$day." >&2; exit 2; }
 sha="$(git -C "${WORKTREE_DIR:-$PROJECT_DIR}" rev-parse --short=12 HEAD 2>/dev/null || echo sin-git)"
 [ -f "$file" ] || printf '# Reportes de %s · %s\n' "$role" "$day" > "$file"
-printf '\n## %s · %s · %s\n\n%s\n' "$(date '+%H:%M:%S %z')" "${WORKTREE_BRANCH:-sin-rama}" "$sha" "$body" >> "$file"
+printf '\n## %s · %s · %s\n\n%s\n' "$now" "${WORKTREE_BRANCH:-sin-rama}" "$sha" "$body" >> "$file"
+reports_shared && report_mark "$role" "$day" "${now%% *}"
 
 if git -C "$root/$day" rev-parse --show-toplevel >/dev/null 2>&1 &&
    ! git -C "$root/$day" check-ignore -q "$file"; then
