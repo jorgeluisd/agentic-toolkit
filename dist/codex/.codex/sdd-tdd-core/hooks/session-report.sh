@@ -124,19 +124,20 @@ parse_items() {
       next
     }
     kind == "" { next }
-    # Un ítem es una viñeta al nivel de la anterior, o un párrafo que empieza con «id ·» o
-    # con el id marcado (**id** o `id`).
+    # Un ítem es una viñeta al nivel de la anterior, o un párrafo que empieza con «id ·» o,
+    # solo en una consulta, con el id marcado (**id** o `id`): en un cierre o una respuesta,
+    # «**asis-C2** queda para mañana» es prosa.
     # Lo demás continúa el ítem en curso, aunque el renglón arranque con un id.
     {
       match($0, /^ */); ind = RLENGTH; bullet = substr($0, ind + 1) ~ /^([-*]|[0-9]+[.)]) /
-      para = ind == 0 && (!item || blank || level < 0) && ($0 ~ /^[*`]*[a-z0-9-]+-C[0-9]+[*`]* *(·|:|—)/ || $0 ~ /^(\*\*[a-z0-9-]+-C[0-9]+\*\*|`[a-z0-9-]+-C[0-9]+`)( |$)/)
+      para = ind == 0 && (!item || blank || level < 0) && ($0 ~ /^[*`]*[a-z0-9-]+-C[0-9]+[*`]* *(·|:|—)/ || kind == "Q" && $0 ~ /^(\*\*[a-z0-9-]+-C[0-9]+\*\*|`[a-z0-9-]+-C[0-9]+`)( |$)/)
       blank = $0 !~ /[^ ]/
     }
     (bullet && (!item || ind <= level)) || para {
       flush(); item = 1; level = bullet ? ind : -1; id = "-"; text = substr($0, ind + 1); sub(/^([-*]|[0-9]+[.)]) +/, "", text)
       if (match(text, /^[*`]*[a-z0-9-]+-C[0-9]+[*`]*/)) {
         id = substr(text, 1, RLENGTH); gsub(/[*`]/, "", id)
-        text = substr(text, RLENGTH + 1); sub(/^ *(·|:|—|-) */, "", text)
+        text = substr(text, RLENGTH + 1); sub(/^ *(·|:|—|-)? */, "", text)
       }
       next
     }

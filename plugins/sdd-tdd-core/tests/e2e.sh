@@ -1241,6 +1241,9 @@ say "$A1" '### Consulta a media\n**asis-C12** ¿Cuál formato?\n\n**asis-C13** �
 IB="$(sr "$M1" --inbox)"
 t "párrafo con id en negrita, sin separador" "$(printf '%s\n' "$IB" | grep -cE '^- asis-C1[23] ')$(printf '%s\n' "$IB" | grep -c '> ¿Y este?')" 21
 t "un id suelto en prosa no abre consulta" "$(printf '%s\n' "$IB" | grep -c '^- asis-C99 ')" 0
+t "sin espacio de más al citarla"          "$(printf '%s\n' "$IB" | grep -c '^  > ¿Cuál formato?$')" 1
+say "$A1" '### Consultas cerradas\n- **asis-C12** · Resuelta.\n\n**asis-C13** queda para mañana.\n' asis
+t "en un cierre, la prosa con id no cierra" "$(sr "$M1" --inbox | grep -cE '^- asis-C1[23] ')" 1
 say "$A1" '```x```\n\n### Consulta a media\n- asis-C14 · Tras código en una línea.\n' asis
 t "código en una línea no abre un bloque"  "$(sr "$M1" --inbox | grep -c '^- asis-C14 ')" 1
 t "aviso: rol mal escrito con texto detrás" "$(warns '### Consulta a medio sobre el contrato\n- asis-C32 · ¿?\n' 'medio todavía no tiene reportes')" 1
