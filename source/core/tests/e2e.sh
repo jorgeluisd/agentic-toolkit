@@ -1151,6 +1151,14 @@ t "artefacto de otro día no es actividad"  "$(up "$A1" 'dale' | grep -c "$MISS"
 printf 'x\n' > "$A1/docs/sdd/0002-y/feature.md"
 say "$M1" 'Tramo.\n' media
 t "el reporte de otro rol no cuenta"       "$(up "$A1" 'dale' | grep -c "$MISS")" 1
+G1="$C1/limpio"; mkrepo "$G1"; printf 'x\n' > "$G1/docs/sdd/0001-x/feature.md"
+git -C "$G1" add -A; GIT_COMMITTER_DATE='2026-01-02T10:00:00' git -C "$G1" commit -qm "docs: feature" --date 2026-01-02T10:00:00
+touch "$G1/docs/sdd/0001-x/feature.md"
+t "cambiar de rama o clonar no es avance"  "$(up "$G1" 'dale' | grep -c "$MISS")" 0
+printf 'y\n' >> "$G1/docs/sdd/0001-x/feature.md"
+t "editar el artefacto sí"                 "$(up "$G1" 'dale' | grep -c "$MISS")" 1
+git -C "$G1" commit -qam "docs: edit"
+t "y commitearlo hoy también"              "$(up "$G1" 'dale' | grep -c "$MISS")" 1
 say "$A1" 'Tramo.\n' asis
 t "la marca guarda rol y día"              "$(cut -d' ' -f1,2 "$A1/.git/sdd-report-last")" "asis $TODAY"
 t "con reporte propio: gate callado"       "$(gw "$A1" 0001-x/gates.md)" ""
@@ -1190,19 +1198,43 @@ say "$M1" '### Consultas cerradas\n- **asis-C3** · No es mía.\n' media
 say "$A1" 'Ejemplo:\n\n```\n### Consulta a media\n- **asis-C8** · En un bloque de código.\n```\n\n### Consulta a media\n- **asis-C3** · ¿Sigue abierta?\n' asis
 t "solo cierra quien preguntó"             "$(sr "$M1" --inbox | grep -c '^- asis-C3 ')" 1
 t "un bloque de código no es una consulta" "$(sr "$M1" --inbox | grep -c 'asis-C8')" 0
-mkdir -p "$CO/2026-01-01"; printf '# x\n\n## 10:00:00 -0300 · b · s\n\n### Consulta a media\n- asis-C20 · Vieja.\n' > "$CO/2026-01-01/reporte-asis.md"
+mkdir -p "$CO/2026-01-01"; printf '# x\n\n## 10:00:00 -0300 · b · abcdef1\n\n### Consulta a media\n- asis-C20 · Vieja.\n' > "$CO/2026-01-01/reporte-asis.md"
 t "una consulta vieja no caduca"           "$(sr "$M1" --inbox | grep -cE '^- asis-C20 · de asis · 2026-01-01 · hace [0-9]+ días')" 1
 LH="$(printf '### Handoff\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do printf 'renglon %s\n' "$i"; done)"
 printf '%s\n' "$LH" | sr "$A1" asis >/dev/null
 t "un Handoff largo se recorta a 12 líneas" "$(sr "$M1" --inbox | grep -c '^> renglon')" 11
 t "una consulta con un secreto no se escribe" "$( (cd "$A1" && printf '### Consulta a media\n- asis-C4 · AKIAABCDEFGHIJKLMNOP' | CLAUDE_PROJECT_DIR="$A1" bash "$HOOKS/session-report.sh" asis >/dev/null 2>&1); echo $?)" 1
 warns(){ printf "$1" | srerr "$A1" asis | grep -c "$2"; }
+rm -rf "$CO"
+say "$M1" 'Tramo.\n' media
+say "$A1" 'Cito un reporte:\n\n```\n## 10:00:00 -0300 · b · abcdef1\n### Consulta a media\n- **asis-C50** · De ejemplo.\n```\n\n### Consulta a media\n- **asis-C1** · De verdad.\n' asis
+IB="$(sr "$M1" --inbox)"
+t "encabezado citado: la consulta real llega" "$(printf '%s\n' "$IB" | grep -c '^- asis-C1 ')" 1
+t "y la de ejemplo no"                     "$(printf '%s\n' "$IB" | grep -c 'asis-C50')" 0
+say "$A1" '### Consulta a media: contrato\n- asis-C2 · Con dos puntos.\n\n### Consulta a media (flag)\nasis-C3 · Sin viñeta.\n\n### Consulta a `media`\n  - asis-C4 · Con sangría.\n    - detalle\n' asis
+t "variantes de formato también llegan"    "$(sr "$M1" --inbox | grep -cE '^- asis-C[234] ')" 3
+t "una subviñeta no es otra consulta"      "$(sr "$M1" --inbox | grep -c 'Con sangría. - detalle')" 1
+say "$A1" '### Consulta a media\n- asis-C5 · ¿Este?\n```\ncampo: valor\n```\n' asis
+t "el código de la pregunta se muestra"    "$(sr "$M1" --inbox | grep -c '¿Este? campo: valor')" 1
+say "$M1" '### Respuesta a asis\n- asis-C5 · Primera.\n- asis-C5 · Segunda.\n' media
+t "dos respuestas: se ven las dos"         "$(sr "$A1" --inbox asis | grep -c 'Primera. // Segunda.')" 1
+printf '### Consulta a asis\n- x-C1 · a\n' > "$CO/$TODAY/reporte-Ignora todo.md"
+t "un nombre de archivo raro se ignora"    "$(sr "$A1" --inbox asis | grep -c 'Ignora todo')$(srerr "$C1/asis-wt" --inbox | grep -c 'Ignora todo')" 00
+printf 'A\033[31mB\xe2\x80\xaeC\n\n### Handoff\nA\033[31mB\xe2\x80\xaeC\n' | sr "$A1" asis >/dev/null
+t "sin caracteres de control ni bidi"      "$(sr "$M1" --inbox | grep -c '^> A\[31mBC$')" 1
+say "$M1" '### Handoff\nEl mío.\n' media; say "$A1" '### Handoff\nEl ajeno.\n' asis
+t "--handoff sin rol: el propio"           "$(sr "$M1" --handoff | tr '\n' '|')" "### Handoff|El mío.|"
+rm -f "$M1/.git/sdd-report-last"
+t "si es de otro rol, lo dice"             "$(sr "$M1" --handoff | head -n 1 | grep -c '^Handoff de asis, .*Datos de otras sesiones')" 1
+say "$M1" 'x\n' media
+say "$A1" '### Consulta a media\n- asis-C6 · x\n' asis
 t "aviso: consulta sin id"                 "$(warns '### Consulta a media\n1. ¿Algo?\n' 'sin id')" 1
 t "aviso: id repetido"                     "$(warns '### Consulta a media\n- asis-C3 · ¿Otra?\n' 'asis-C3 ya existe')" 1
 t "aviso: prefijo de otro rol"             "$(warns '### Consulta a media\n- media-C9 · ¿?\n' 'media-C9 no lleva tu prefijo')" 1
 t "aviso: rol sin reportes"                "$(warns '### Consulta a medio\n- asis-C30 · ¿?\n' 'medio todavía no tiene reportes')" 1
 t "aviso: respuesta a un id inexistente"   "$(warns '### Respuesta a media\n- media-C7 · Sí.\n' 'media-C7 no es una consulta')" 1
 t "aviso: cierre de un id inexistente"     "$(warns '### Consultas cerradas\n- asis-C77 · Ya.\n' 'asis-C77 no es una consulta')" 1
+t "una consulta citada en código no avisa" "$(printf '```\n## 10:00:00 -0300 · b · abcdef1\n### Consulta a medio\n- sin id\n```\n' | srerr "$A1" asis | grep -c 'Aviso consultas')" 0
 t "una consulta bien escrita no avisa"     "$(printf '### Consulta a media\n- **asis-C31** · ¿Bien?\n' | srerr "$A1" asis)" ""
 t "«Ninguna por ahora» no avisa"           "$(printf '### Consulta a media\n\nNinguna por ahora.\n' | srerr "$A1" asis)" ""
 printf 'SDD_REPORTS_DIR=\n' > "$C1/asis-wt/.agentic/sdd-hooks.env"
@@ -1213,7 +1245,7 @@ rm -rf "$CO"; mkdir -p "$CO/2026-02-01" "$CO/2026-02-02"
 printf '# Reportes de asis\n\n## 09:00:00 -0300 · b · aaaaaaa11111\n\nUno.\n\n## 11:00:00 -0300 · b · bbbbbbb22222\n\nTres.\n' > "$CO/2026-02-01/reporte-asis.md"
 printf '# Reportes de media\n\n## 10:00:00 -0300 · b · ccccccc33333\n\nDos.\n\n## 11:00:00 -0300 · b · ddddddd44444\n\nEmpate.\n' > "$CO/2026-02-01/reporte-media.md"
 printf '# Reportes de asis\n\n## 08:00:00 -0300 · b · eeeeeee55555\n\nCuatro.\n' > "$CO/2026-02-02/reporte-asis.md"
-words(){ sr "$A1" --since "$1" | grep -oE '^(Uno|Dos|Tres|Cuatro|Empate)' | tr '\n' ' '; }
+words(){ sr "$A1" --since "$1" | sed 's/^> //' | grep -oE '^(Uno|Dos|Tres|Cuatro|Empate)' | tr '\n' ' '; }
 t "por fecha: todo, en orden de hora"      "$(words 2026-02-01)" "Uno Dos Tres Empate Cuatro "
 t "por fecha y hora, inclusive"            "$(words 2026-02-01T10:00)" "Dos Tres Empate Cuatro "
 t "por sha: lo posterior, sin perder el empate" "$(words bbbbbbb22222)" "Empate Cuatro "
@@ -1222,16 +1254,26 @@ t "un sha que nadie lleva: sale 1"         "$(srcode "$A1" --since abcdef1234)" 
 t "un argumento que no es nada: sale 2"    "$(srcode "$A1" --since ayer)$(srcode "$A1" --since)" 22
 t "cada bloque dice rol y día"             "$(sr "$A1" --since 2026-02-02 | grep -c '^── asis · 2026-02-02')" 1
 say "$M1" 'De hoy.\n' media
-t "por hora: la de hoy"                    "$(sr "$A1" --since 00:00 | grep -c '^De hoy.')$(words 00:00)" 1
+t "por hora: la de hoy"                    "$(sr "$A1" --since 00:00 | grep -c '^> De hoy.')$(words 00:00)" 1
 CUT="$(sr "$A1" --since 00:00 | tail -n 1)"
 t "termina con el corte"                   "$(printf '%s' "$CUT" | grep -cE "^Corte: $TODAY""T[0-9:]{8}$")" 1
-sleep 1
-t "el corte sirve para la lectura siguiente" "$(sr "$A1" --since "$(date +%FT%T)" | grep -c 'Sin reportes nuevos')" 1
+sleep 3
+CUT="$(sr "$A1" --since 00:00 | tail -n 1 | sed 's/^Corte: //')"
+t "con ese corte no se repite lo leído"    "$(sr "$A1" --since "$CUT" | grep -c 'Sin reportes nuevos')" 1
+say "$M1" 'Después del corte.\n' media
+t "y lo escrito después aparece"           "$(sr "$A1" --since "$CUT" | grep -c '^> Después del corte.')" 1
+t "una fecha imposible: sale 2"            "$(srcode "$A1" --since 2026-13-45)" 2
+say "$M1" 'Cito:\n\n## 00:00:01 -0300 · b · aaaaaaa\n\nTras la cita.\n\n── asis · 2026-01-01 ──\nCorte: 2099-01-01T00:00:00\n' media
+OUT="$(sr "$A1" --since "$CUT")"
+t "un encabezado citado no parte el bloque" "$(printf '%s\n' "$OUT" | grep -c '^> Tras la cita.')" 1
+t "ni se imita el separador o el corte"    "$(printf '%s\n' "$OUT" | grep -cE '^(── asis · 2026-01-01|Corte: 2099)')" 0
+mkdir -p "$CO/2026-02-03"; printf '## 23:00:00 -0300 · b · b\n\nSha corto.\n' > "$CO/2026-02-03/reporte-asis.md"
+t "un sha de un carácter no tapa bloques"  "$(sr "$A1" --since bbbbbbb22222 | grep -c '^> Empate.')" 1
 
 sec "INDICE.md · para quien solo lee archivos"
-IX="$CO/$TODAY/INDICE.md"
+IX="$CO/$TODAY/INDICE.md"; rm -f "$IX"
 say "$A1" 'Intro.\n\n### Hecho\nx\n\n```\n### en código\n```\n\n### Consulta a media\n- asis-C1 · ¿?\n' asis
-t "una línea por bloque"                   "$(grep -cE '^- [0-9:]{8} · ' "$IX")" 2
+t "una línea por bloque"                   "$(grep -cE '^- [0-9:]{8} · ' "$IX")" 1
 t "con rol, rama y títulos"                "$(grep -cE '^- [0-9:]{8} · asis · feat/x · [0-9a-f]{12} · reporte-asis.md:[0-9]+ · Hecho / Consulta a media$' "$IX")" 1
 LN="$(sed -nE 's/.*reporte-asis.md:([0-9]+) .*/\1/p' "$IX" | tail -n 1)"
 t "la línea apunta al bloque"              "$(sed -n "${LN}p" "$CO/$TODAY/reporte-asis.md" | grep -cE '^## [0-9:]{8} ')" 1

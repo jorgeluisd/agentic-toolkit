@@ -354,7 +354,7 @@ reports_shared() {
   while [ -n "$d" ] && [ ! -d "$d" ]; do d="${d%/*}"; done
   d="$(cd "${d:-/}" 2>/dev/null && pwd -P)" || return 1
   while :; do
-    [ "$d" -ef "$main" ] && return 1
+    [ "$d" -ef "$main" ] || [ "$d" -ef "${WORKTREE_DIR:-$main}" ] && return 1
     [ "$d" = / ] && return 0
     d="${d%/*}"; d="${d:-/}"
   done
@@ -385,13 +385,20 @@ report_due() {
 
 # report_activity_today: hoy se modificó un artefacto de una feature abierta. En el
 # checkout principal mira todas, porque el puntero puede haber quedado en una vieja; en
-# un worktree enlazado solo la suya, que las demás pueden ser de otra sesión.
+# un worktree enlazado solo la suya, que las demás pueden ser de otra sesión. La fecha
+# del archivo no alcanza, porque cambiar de rama o clonar también la toca: además tiene
+# que estar sin commitear, o commiteado hoy por la identidad del repo.
 report_activity_today() {
-  local where="$ARTIFACTS_ROOT" depth=2 f
+  local where="$ARTIFACTS_ROOT" depth=2 f touched dirty
   sdd_worktree
   [ "$WORKTREE_MAIN" = 1 ] || { f="$(active_feature)" || return 1; where="$ARTIFACTS_ROOT/$f"; depth=1; }
   [ -d "$where" ] || return 1
-  (cd "$where" && find . -mindepth "$depth" -maxdepth "$depth" -name '*.md' ! -path './_*' -newermt "$(date +%F) 00:00:00" 2>/dev/null) | grep -q .
+  touched="$(cd "$where" && find . -mindepth "$depth" -maxdepth "$depth" -name '*.md' ! -path './_*' -newermt "$(date +%F) 00:00:00" 2>/dev/null | sed 's#^\./##')"
+  [ -n "$touched" ] || return 1
+  git -C "$where" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  dirty="$(git -C "$where" -c core.quotePath=false ls-files -m -o 2>/dev/null)"
+  [ -n "$dirty" ] && printf '%s\n' "$touched" | grep -Fxq -- "$dirty" && return 0
+  [ -n "$(git -C "$where" log -1 --format=%h --since="$(date +%F) 00:00:00" --fixed-strings --author="<$(git -C "$where" config user.email)>" -- . 2>/dev/null)" ]
 }
 
 # on_base_branch: el worktree está parado en la rama base (o main/master).

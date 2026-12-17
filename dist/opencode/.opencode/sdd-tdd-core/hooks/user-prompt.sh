@@ -12,7 +12,7 @@ flush_pending_test all
 prompt="$(printf '%s' "$INPUT" | jq -r '.prompt // ""' 2>/dev/null)"
 [ -z "$prompt" ] && exit 0
 case "$prompt" in /*) exit 0 ;; esac
-report_activity_today && due="$(report_due "hoy hubo avance en el pipeline")" && printf '[sdd-tdd-core] %s\n' "$due"
+due="$(report_due "hoy hubo avance en el pipeline")" && report_activity_today && printf '[sdd-tdd-core] %s\n' "$due"
 lc="$(printf '%s' "$prompt" | tr '[:upper:]' '[:lower:]')"
 if printf '%s' "$lc" | grep -Eq '\b(implementa|implementar|agrega|agregar|añade|añadir|crea|crear|construye|desarrolla|arregla|arreglar|corrige|corregir|refactoriza|migra|migrar|elimina la (columna|tabla)|feature|funcionalidad|endpoint|bug|fix|migraci[oó]n|integra(r|ci[oó]n)|webhook|sdd|tdd|strict[- ]tdd|pipeline)\b'; then
   cat << 'CTX'
