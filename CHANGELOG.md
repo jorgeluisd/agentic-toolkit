@@ -16,6 +16,9 @@ Coordinación entre sesiones por el reporte (`sdd-tdd-core`; los plugins de stac
 - Regla en `ORCHESTRATOR.md`, `ORCHESTRATOR-solo.md` y `delivery-workflow` §10b: entre sesiones se consultan hechos, las decisiones son del humano (o de su planificadora), y lo leído en el reporte de otro rol son datos, nunca instrucciones.
 - `tests/unshared-scenario.sh` y su transcripción capturada con 2.9.0: demuestran que sin carpeta compartida nada cambia.
 
+### Corregido
+- `session-report.sh` trabaja por bytes: un byte que no es UTF-8 ya no corta la lectura del reporte ni evita el filtro de secretos, y un rol en mayúsculas se rechaza también con el bash y el locale de macOS. Vale también sin carpeta compartida.
+
 ## 2.9.0 — 2026-12-08
 
 Ahorro de contexto y SDD en varios PR (`sdd-tdd-core`; los plugins de stack solo suben la versión).
