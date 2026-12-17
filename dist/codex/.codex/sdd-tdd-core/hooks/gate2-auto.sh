@@ -24,6 +24,8 @@ if on_base_branch; then
   echo "Estás en la rama base ($WORKTREE_BRANCH): un merge o release desde la base nunca es automático."; exit 2
 fi
 
+due="$(report_due "la sesión llegó al GATE 2")" && echo "$due" >&2
+
 dir="$ARTIFACTS_ROOT/$feature"
 wt="${WORKTREE_DIR:-$PROJECT_DIR}"
 head="$(git -C "$wt" rev-parse HEAD 2>/dev/null)"

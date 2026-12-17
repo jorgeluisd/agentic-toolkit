@@ -316,17 +316,24 @@ worktree_origin() {
   [ -n "$WORKTREE_DIR" ] && printf 'wt=%s branch=%s' "$WORKTREE_DIR" "$WORKTREE_BRANCH"
 }
 
-# reports_root: carpeta de los reportes de sesión. Relativa se resuelve contra el
-# checkout principal, para que todos los worktrees escriban en el mismo lugar; con
-# ~ o absoluta se usa tal cual. Vacía = .agentic/reports del checkout principal.
-reports_root() {
-  local d="$REPORTS_DIR" main common
+# main_checkout: raíz del checkout principal del repositorio (la del proyecto fuera de git).
+main_checkout() {
+  local main common
   sdd_worktree
   main="${WORKTREE_DIR:-$PROJECT_DIR}"
   if [ -n "$WORKTREE_DIR" ]; then
     common="$(git -C "$WORKTREE_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     [ -n "$common" ] && main="$(dirname "$common")"
   fi
+  printf '%s' "$main"
+}
+
+# reports_root: carpeta de los reportes de sesión. Relativa se resuelve contra el
+# checkout principal, para que todos los worktrees escriban en el mismo lugar; con
+# ~ o absoluta se usa tal cual. Vacía = .agentic/reports del checkout principal.
+reports_root() {
+  local d="$REPORTS_DIR" main
+  main="$(main_checkout)"
   [ -n "$d" ] || d=".agentic/reports"
   case "$d" in
     "~/"*) d="$HOME/${d#\~/}" ;;
@@ -334,6 +341,64 @@ reports_root() {
     *) d="$main/$d" ;;
   esac
   printf '%s' "${d%/}"
+}
+
+# reports_shared: SDD_REPORTS_DIR está definida y resuelve fuera del checkout principal,
+# o sea que otras sesiones pueden leerla. Es la condición de todo lo que coordina
+# sesiones (aviso, consultas, bandeja, índice): sin ella nada cambia. Compara con -ef
+# porque la misma carpeta puede nombrarse por un symlink o con otras mayúsculas.
+reports_shared() {
+  local d main
+  [ -n "$REPORTS_DIR" ] || return 1
+  main="$(main_checkout)"; d="$(reports_root)"
+  while [ -n "$d" ] && [ ! -d "$d" ]; do d="${d%/*}"; done
+  d="$(cd "${d:-/}" 2>/dev/null && pwd -P)" || return 1
+  while :; do
+    [ "$d" -ef "$main" ] || [ "$d" -ef "${WORKTREE_DIR:-$main}" ] && return 1
+    [ "$d" = / ] && return 0
+    d="${d%/*}"; d="${d:-/}"
+  done
+}
+
+# Último reporte de ESTE worktree: `<rol> <AAAA-MM-DD> <HH:MM:SS>` en su git dir, como
+# sdd-current. La carpeta compartida no alcanza para saberlo: el reporte de otro rol
+# no es el propio, y ningún hook conoce el rol de la sesión.
+report_mark() {
+  sdd_worktree
+  [ -n "$WORKTREE_GIT_DIR" ] && printf '%s %s %s\n' "$1" "$2" "$3" >| "$WORKTREE_GIT_DIR/sdd-report-last"
+}
+report_last() {
+  sdd_worktree
+  [ -n "$WORKTREE_GIT_DIR" ] && cat "$WORKTREE_GIT_DIR/sdd-report-last" 2>/dev/null
+}
+
+# report_due <ocasión>: con carpeta compartida y sin reporte de hoy de este worktree,
+# imprime el aviso. Devuelve 1, sin imprimir, si no falta nada. Nunca bloquea.
+report_due() {
+  local last role
+  sdd_worktree
+  [ -n "$WORKTREE_GIT_DIR" ] && reports_shared || return 1
+  last="$(report_last)"; role="${last%% *}"
+  case "$last" in *" $(date +%F) "*) return 1 ;; esac
+  printf 'AVISO reporte: %s. Falta el reporte de hoy: otras sesiones leen esa carpeta y no ven este avance. Agrégalo con session-report.sh %s (delivery-workflow §10b).' "$1" "${role:-<rol>}"
+}
+
+# report_activity_today: hoy se modificó un artefacto de una feature abierta. En el
+# checkout principal mira todas, porque el puntero puede haber quedado en una vieja; en
+# un worktree enlazado solo la suya, que las demás pueden ser de otra sesión. La fecha
+# del archivo no alcanza, porque cambiar de rama o clonar también la toca: además tiene
+# que estar sin commitear, o commiteado hoy por la identidad del repo.
+report_activity_today() {
+  local where="$ARTIFACTS_ROOT" depth=2 f touched dirty
+  sdd_worktree
+  [ "$WORKTREE_MAIN" = 1 ] || { f="$(active_feature)" || return 1; where="$ARTIFACTS_ROOT/$f"; depth=1; }
+  [ -d "$where" ] || return 1
+  touched="$(cd "$where" && find . -mindepth "$depth" -maxdepth "$depth" -name '*.md' ! -path './_*' -newermt "$(date +%F) 00:00:00" 2>/dev/null | sed 's#^\./##')"
+  [ -n "$touched" ] || return 1
+  git -C "$where" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  dirty="$(git -C "$where" -c core.quotePath=false ls-files -m -o 2>/dev/null)"
+  [ -n "$dirty" ] && printf '%s\n' "$touched" | grep -Fxq -- "$dirty" && return 0
+  [ -n "$(git -C "$where" log -1 --format=%h --since="$(date +%F) 00:00:00" --fixed-strings --author="<$(git -C "$where" config user.email)>" -- . 2>/dev/null)" ]
 }
 
 # on_base_branch: el worktree está parado en la rama base (o main/master).

@@ -1,0 +1,108 @@
+
+#### SDD_REPORTS_DIR=(vacía)
+== --handoff sin reportes · sale 1
+err| No hay reportes en <tmp>/repo-vacia/.agentic/reports.
+== mensaje sin reporte del día: implementa el alta · sale 0
+out| [sdd-tdd-core] Este pedido parece un cambio de código. Antes de tocar archivos: clasifica el nivel (completo / bugfix / trivial) según la skill `sdd-pipeline`, dilo en una línea y, salvo nivel trivial, ejecuta el pipeline de ORCHESTRATOR.md con artefactos en <raíz>/<NNNN>-<slug>/ (raíz configurada, default docs/sdd/): en layout lite, primero feature.md con ## Log y L1 = este pedido copiado textual; parada en el GATE 1 antes de escribir código.
+== mensaje sin reporte del día: hola, seguimos · sale 0
+== escribir gates.md sin reporte del día · sale 0
+== gate2-auto sin reporte del día · sale 1
+out| GATE 2 HUMANO. Motivos:
+out| - falta 06-verify.md
+out| - falta 07-review.md
+out| - feature.md no numera specs (S1, S2…) en '## Specs'
+== reporte con consultas · sale 0
+out| <tmp>/repo-vacia/.agentic/reports/<dia>/reporte-producto.md
+== segundo reporte · sale 0
+out| <tmp>/repo-vacia/.agentic/reports/<dia>/reporte-producto.md
+err| Aviso: estos sha no son commits de este repositorio: 9f8e7d6c5b4a. Los sha salen de git rev-parse o de la API, nunca a mano; si son de un PR remoto, haz git fetch y revisa.
+== reporte vacío · sale 1
+err| Reporte vacío: no se escribe nada.
+== secreto · sale 1
+err| El reporte trae un posible secreto: no se escribe. Quítalo y vuelve a correrlo.
+== rol inválido · sale 2
+err| Uso: session-report.sh <rol> [archivo] | --handoff [<rol>]. El rol va en minúsculas (producto, ops…), hasta 32 caracteres.
+== --handoff · sale 0
+out| ### Handoff
+out| Sigue T2.
+== archivos
+.agentic/reports/<dia>/reporte-producto.md
+.agentic/sdd-hooks.env
+.git/sdd-current
+docs/sdd/0001-x/.level
+docs/sdd/0001-x/feature.md
+docs/sdd/0001-x/gates.md
+== reporte
+# Reportes de producto · <dia>
+
+## <hora> · feat/x · <sha12>
+
+Tramo.
+
+### Consulta a ops
+1. Sin id.
+- **otro-C1** · Prefijo ajeno.
+
+### Handoff
+Sigue T2.
+
+## <hora> · feat/x · <sha12>
+
+Visto 9f8e7d6c5b4a.
+
+### Respuesta a ops
+- **ops-C9** · No existe.
+
+#### SDD_REPORTS_DIR=.agentic/reports-propios
+== --handoff sin reportes · sale 1
+err| No hay reportes en <tmp>/repo-dentro/.agentic/reports-propios.
+== mensaje sin reporte del día: implementa el alta · sale 0
+out| [sdd-tdd-core] Este pedido parece un cambio de código. Antes de tocar archivos: clasifica el nivel (completo / bugfix / trivial) según la skill `sdd-pipeline`, dilo en una línea y, salvo nivel trivial, ejecuta el pipeline de ORCHESTRATOR.md con artefactos en <raíz>/<NNNN>-<slug>/ (raíz configurada, default docs/sdd/): en layout lite, primero feature.md con ## Log y L1 = este pedido copiado textual; parada en el GATE 1 antes de escribir código.
+== mensaje sin reporte del día: hola, seguimos · sale 0
+== escribir gates.md sin reporte del día · sale 0
+== gate2-auto sin reporte del día · sale 1
+out| GATE 2 HUMANO. Motivos:
+out| - falta 06-verify.md
+out| - falta 07-review.md
+out| - feature.md no numera specs (S1, S2…) en '## Specs'
+== reporte con consultas · sale 0
+out| <tmp>/repo-dentro/.agentic/reports-propios/<dia>/reporte-producto.md
+== segundo reporte · sale 0
+out| <tmp>/repo-dentro/.agentic/reports-propios/<dia>/reporte-producto.md
+err| Aviso: estos sha no son commits de este repositorio: 9f8e7d6c5b4a. Los sha salen de git rev-parse o de la API, nunca a mano; si son de un PR remoto, haz git fetch y revisa.
+== reporte vacío · sale 1
+err| Reporte vacío: no se escribe nada.
+== secreto · sale 1
+err| El reporte trae un posible secreto: no se escribe. Quítalo y vuelve a correrlo.
+== rol inválido · sale 2
+err| Uso: session-report.sh <rol> [archivo] | --handoff [<rol>]. El rol va en minúsculas (producto, ops…), hasta 32 caracteres.
+== --handoff · sale 0
+out| ### Handoff
+out| Sigue T2.
+== archivos
+.agentic/reports-propios/<dia>/reporte-producto.md
+.agentic/sdd-hooks.env
+.git/sdd-current
+docs/sdd/0001-x/.level
+docs/sdd/0001-x/feature.md
+docs/sdd/0001-x/gates.md
+== reporte
+# Reportes de producto · <dia>
+
+## <hora> · feat/x · <sha12>
+
+Tramo.
+
+### Consulta a ops
+1. Sin id.
+- **otro-C1** · Prefijo ajeno.
+
+### Handoff
+Sigue T2.
+
+## <hora> · feat/x · <sha12>
+
+Visto 9f8e7d6c5b4a.
+
+### Respuesta a ops
+- **ops-C9** · No existe.

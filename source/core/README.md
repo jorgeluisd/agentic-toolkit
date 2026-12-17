@@ -104,16 +104,16 @@ El que planifica no implementa; el que implementa no se revisa a sí mismo. `ver
 
 ## Hooks
 
-Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Cinco más no son hooks sino scripts que corren el orquestador, el verifier o el archiver: `gate2-auto.sh` (GATE 2 automático atado al sha; en una SDD de varios PR, solo con la sección del PR en curso), `review-plan.sh` (riesgo del diff → cuánta revisión), `release-age.sh` (madurez de las versiones nuevas del lockfile), `session-report.sh` (reporte de sesión en un archivo por día; `--handoff` imprime solo el último Handoff) y `feature-archive.sh` (archiva en `feature-archive-PR<n>.md` lo cerrado de un PR después de su merge).
+Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Cinco más no son hooks sino scripts que corren el orquestador, el verifier o el archiver: `gate2-auto.sh` (GATE 2 automático atado al sha; en una SDD de varios PR, solo con la sección del PR en curso), `review-plan.sh` (riesgo del diff → cuánta revisión), `release-age.sh` (madurez de las versiones nuevas del lockfile), `session-report.sh` (reporte de sesión en un archivo por día; `--handoff` imprime solo el último Handoff; con carpeta compartida, `--inbox` las consultas entre sesiones y `--since` los bloques nuevos) y `feature-archive.sh` (archiva en `feature-archive-PR<n>.md` lo cerrado de un PR después de su merge).
 
 | Hook | Evento | Qué hace |
 |---|---|---|
 | `pre-bash.sh` | `PreToolUse` / `Bash` | Guardrails de producción y git antes de ejecutar |
 | `post-bash.sh` | `PostToolUse` + `PostToolUseFailure` / `Bash` | Registra evidencia TDD; verifica identidad y trailers del commit |
 | `pre-file.sh` | `PreToolUse` / `Read\|Edit\|Write\|MultiEdit` | Bloquea antes de que nada toque el disco |
-| `post-file.sh` | `PostToolUse` / `Edit\|Write\|MultiEdit` | Devuelve el problema al agente para que corrija; avisa (sin bloquear) si un artefacto nombra un sha que no es un commit del repositorio |
+| `post-file.sh` | `PostToolUse` / `Edit\|Write\|MultiEdit` | Devuelve el problema al agente para que corrija; avisa (sin bloquear) si un artefacto nombra un sha que no es un commit del repositorio o si se registra un gate sin reporte del día (solo con carpeta de reportes compartida) |
 | `pre-task.sh` | `PreToolUse` / `Task` | **Gatekeeper de fases**: deniega el lanzamiento de un agente si le falta un insumo requerido |
-| `user-prompt.sh` | `UserPromptSubmit` | Inyecta el recordatorio de clasificar el nivel SDD. Nunca bloquea |
+| `user-prompt.sh` | `UserPromptSubmit` | Inyecta el recordatorio de clasificar el nivel SDD y, con carpeta de reportes compartida, el aviso de que falta el reporte de hoy. Nunca bloquea |
 
 ### Denegado (`deny`)
 

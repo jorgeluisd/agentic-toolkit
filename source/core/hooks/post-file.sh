@@ -65,6 +65,17 @@ case "$path" in
     esac ;;
 esac
 
+# 6) Un gate registrado sin reporte del día (solo con carpeta compartida). El reporte lo
+#    escribe la sesión desde su cwd, así que la marca se busca ahí y no junto al archivo.
+case "$path" in
+  "$ARTIFACTS_ROOT"/*/gates.md)
+    cwd="$(jq_get '.cwd')"
+    if [ -n "$cwd" ] && git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then SDD_RUN_DIR="$cwd"; _SDD_WT_DONE=0; fi
+    due="$(report_due "se escribió $rel")" && warn="${warn:+$warn
+
+}$due" ;;
+esac
+
 if [ -n "$problems" ]; then
   block_post "GUARDRAIL post-escritura:$problems${warn:+
 
