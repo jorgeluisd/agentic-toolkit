@@ -811,6 +811,10 @@ t "índice de pendientes cruzados ignorado" "$(printf '%s' "$TRK" | grep -c 'tdd
 t "spec de capacidad versionado"           "$(printf '%s' "$TRK" | grep -c 'specs/pedidos' || true)"  1
 t "gates.md archivado versionado"          "$(printf '%s' "$TRK" | grep -c '_archive/.*gates' || true)" 1
 
+sec "Reporte sin carpeta compartida · igual que en 2.9.0"
+TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+t "transcripción idéntica a la de 2.9.0"   "$(bash "$TESTS/unshared-scenario.sh" "$HOOKS" 2>&1 | diff - "$TESTS/fixtures/reports-unshared.txt" >/dev/null && echo igual || echo distinta)" igual
+
 # ------------------------------------------------------ payload con forma de Codex
 # Codex CLI usa el mismo esquema de hooks que Claude Code: mismo JSON por stdin,
 # misma forma de decisión. La diferencia real es que no exporta CLAUDE_PROJECT_DIR
