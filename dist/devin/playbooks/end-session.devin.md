@@ -25,7 +25,7 @@ Cierra la sesión en este orden estricto.
 
 5b. **Handoff legible desde el remoto**: escribe `<raíz>/_handoff/<YYYY-MM-DD>-<rama>.md` (≤ 40 líneas: objetivo, hecho, abierto, decisiones pendientes del humano, próximo paso, commit) y commitealo en la rama actual. Es lo que otra sesión o un planner lee sin que el humano copie y pegue.
 
-5c. **Reporte de sesión**: agrega el resumen del paso 1 y las decisiones pendientes del humano con `session-report.sh` (`delivery-workflow` §10b), y termínalo con una sección `### Handoff` (hecho, en curso, próximo paso exacto, rama y sha de `git rev-parse`): es lo único que lee la sesión siguiente, con `session-report.sh --handoff`. A diferencia del handoff, no se commitea: es el registro del día que lee el planner.
+5c. **Reporte de sesión**: agrega el resumen del paso 1 y las decisiones pendientes del humano con `session-report.sh` (`delivery-workflow` §10b), y termínalo con una sección `### Handoff` (hecho, en curso, próximo paso exacto, rama y sha de `git rev-parse`): es lo único que lee la sesión siguiente, con `session-report.sh --handoff`. A diferencia del handoff, no se commitea: es el registro del día que lee el planner. Con carpeta compartida, corre antes `session-report.sh --inbox` y responde en este mismo reporte las consultas abiertas que sean hechos que ya conoces; las que pidan una decisión se derivan al humano, y las que no puedas responder quedan abiertas y se nombran en el resumen.
 
 6. **Próxima sesión**: objetivo concreto, qué leer antes, prerequisitos, y el prompt de continuación con el commit actual de la rama base.
 

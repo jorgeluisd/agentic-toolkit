@@ -12,6 +12,8 @@ Este toolkit define un proceso, no un plugin de un producto. El proceso se escri
 | **Guardrails bloqueantes** | ✅ hooks nativos | ✅ mismos hooks | ✅ shim JS | ❌ solo instructivos |
 | **Gatekeeper de fases** | ✅ `PreToolUse`/`Task` | ⚠️ si hay subagentes | ✅ | ❌ |
 | **Evidencia TDD automática** | ✅ `post-bash` | ✅ | ✅ | ❌ a mano |
+| **Coordinación entre sesiones** (`session-report.sh --inbox`, `--since`, `INDICE.md`) | ✅ | ✅ | ✅ | ❌ su paquete no incluye los scripts: solo la convención escrita |
+| **Aviso de reporte del día faltante** | ✅ | ✅ | ⚠️ solo `gate2-auto.sh` | ❌ |
 | **Documento de contexto** | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 
 ✅ nativo · ⚠️ funciona con salvedad · ❌ no existe, hay compensación documentada
@@ -46,6 +48,8 @@ Dos degradaciones concretas del plugin:
 2. **`permission.edit` no distingue por ruta.** Toda fase que escriba su artefacto necesita `edit: allow`, así que el permiso no puede impedir que el `designer` escriba código de producción. Eso lo sostiene el prompt de la fase, no la herramienta.
 
 Los modelos por fase se emiten con ids de Anthropic, tomados del mapa `models` de `adapters/targets.json`. Con otro proveedor, se cambian en `.opencode/agents/*.md` o se borra la línea para usar el default.
+
+**Avisos no bloqueantes.** El shim solo traduce denegaciones: un aviso de `post-file.sh` (sha inexistente, gate sin reporte del día) no llega al modelo, y no hay evento equivalente a `UserPromptSubmit`. La regla queda escrita en `delivery-workflow` §10b.
 
 ### Devin
 No tiene hooks ni subagentes. Dos consecuencias, y ninguna se disimula:
