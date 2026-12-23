@@ -70,13 +70,17 @@ func exprString(e ast.Expr) string {
 	}
 }
 
+// tenantColumn es el nombre de la columna de tenant del proyecto.
+const tenantColumn = "coach_id"
+
 var (
 	queryName    = regexp.MustCompile(`(?m)^-- name: (\w+)`)
-	tenantFilter = regexp.MustCompile(`(?i)\bcoach_id\s*=\s*(@coach_id|sqlc\.arg\(\s*coach_id\s*\)|\$\d+)`)
+	tenantFilter = regexp.MustCompile(strings.ReplaceAll(`(?i)\bCOL\s*=\s*(@COL|sqlc\.arg\(\s*COL\s*\)|\$\d+)|\bINSERT\s+INTO\s+\w+\s*\([^)]*\bCOL\b`, "COL", tenantColumn))
 	globalMark   = regexp.MustCompile(`(?m)^-- tenant: global — .+`)
 )
 
-// queryViolations exige el filtro de tenant en cada query de sqlc. Una query
+// queryViolations exige el filtro de tenant en cada query de sqlc, o que el INSERT
+// escriba la columna. Una query
 // sin tenant lleva "-- tenant: global — <porqué>" debajo de su "-- name:".
 func queryViolations(sql, name string) []string {
 	var found []string
@@ -88,7 +92,7 @@ func queryViolations(sql, name string) []string {
 		}
 		body := sql[m[0]:end]
 		if !tenantFilter.MatchString(body) && !globalMark.MatchString(body) {
-			found = append(found, name+": "+sql[m[2]:m[3]]+" no filtra por coach_id")
+			found = append(found, name+": "+sql[m[2]:m[3]]+" no filtra por "+tenantColumn)
 		}
 	}
 	return found
@@ -145,10 +149,12 @@ type Clock interface { Now() time.Time }`
 		t.Errorf("tenantViolations() = %v, want Leak y Swapped", got)
 	}
 
-	sql := "-- name: GetMatch :one\nSELECT * FROM matches WHERE coach_id = @coach_id AND id = @id;\n\n" +
-		"-- name: LeakMatch :one\nSELECT * FROM matches WHERE id = @id;\n\n" +
-		"-- name: CountTenants :one\n-- tenant: global — métrica interna sin datos por tenant\nSELECT count(DISTINCT coach_id) FROM matches;\n"
-	if got := queryViolations(sql, "q.sql"); len(got) != 1 || !strings.Contains(got[0], "LeakMatch") {
-		t.Errorf("queryViolations() = %v, want solo LeakMatch", got)
+	sql := strings.ReplaceAll("-- name: GetMatch :one\nSELECT * FROM matches WHERE coach_id = @coach_id AND id = @id;\n\n"+
+		"-- name: LeakMatch :one\nSELECT * FROM matches WHERE id = @id;\n\n"+
+		"-- name: InsertMatch :exec\nINSERT INTO matches (coach_id, id) VALUES (@coach_id, @id);\n\n"+
+		"-- name: LeakInsert :exec\nINSERT INTO matches (id) VALUES (@id);\n\n"+
+		"-- name: CountTenants :one\n-- tenant: global — métrica interna sin datos por tenant\nSELECT count(DISTINCT coach_id) FROM matches;\n", "coach_id", tenantColumn)
+	if got := queryViolations(sql, "q.sql"); len(got) != 2 || !strings.Contains(got[0], "LeakMatch") || !strings.Contains(got[1], "LeakInsert") {
+		t.Errorf("queryViolations() = %v, want LeakMatch y LeakInsert", got)
 	}
 }

@@ -1,6 +1,6 @@
 ---
 name: persistence-sqlc-dsql
-description: "Persistencia sobre Aurora DSQL: sqlc + pgx v5, migraciones con el runner propio (una sentencia por archivo, CREATE INDEX ASYNC, sin advisory locks), db/schema.sql para sqlc, restricciones de DSQL (sin triggers, PL/pgSQL, CREATE TYPE, TRUNCATE ni temporales; 3.000 filas y 10 MiB por transacción, 5 minutos; Repeatable Read; OCC con reintento), token IAM por conexión, transacciones idempotentes por client_event_id y Postgres local en Docker que imita a DSQL. Usar cuando se crea o cambia una tabla, migración, query de sqlc, repositorio o la conexión."
+description: "Solo proyectos sobre Aurora DSQL; con Postgres (RDS), persistence-sqlc-postgres. sqlc + pgx v5, migraciones con el runner propio (una sentencia por archivo, CREATE INDEX ASYNC, sin advisory locks), db/schema.sql para sqlc, restricciones de DSQL (sin triggers, PL/pgSQL, CREATE TYPE, TRUNCATE ni temporales; 3.000 filas y 10 MiB por transacción, 5 minutos; Repeatable Read; OCC con reintento), token IAM por conexión, transacciones idempotentes por client_event_id y Postgres local en Docker que imita a DSQL. Usar cuando se crea o cambia una tabla, migración, query de sqlc, repositorio o la conexión."
 ---
 
 # Persistencia: sqlc + pgx sobre Aurora DSQL

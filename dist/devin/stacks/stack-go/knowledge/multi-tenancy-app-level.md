@@ -1,6 +1,6 @@
 # multi-tenancy-app-level
 
-**Cuándo aplica (trigger de la entrada de Knowledge):** Aislamiento por tenant sin RLS (Aurora DSQL): el tenant sale siempre del JWT por middleware, viaja en el context hasta el adapter y desde ahí como tenant.ID explícito en commands, puertos y queries; cada query de sqlc filtra por coach_id; 404 entre tenants; tests mecánicos por AST y test de integración cross-tenant. Usar cuando se toca una tabla, una query, un repositorio, un puerto, un endpoint o el middleware de auth.
+**Cuándo aplica (trigger de la entrada de Knowledge):** Solo proyectos sobre Aurora DSQL; con Postgres, multi-tenancy-postgres-rls. Aislamiento por tenant sin RLS: el tenant sale siempre del JWT por middleware, viaja en el context hasta el adapter y desde ahí como tenant.ID explícito en commands, puertos y queries; cada query de sqlc filtra por coach_id; 404 entre tenants; tests mecánicos por AST y test de integración cross-tenant. Usar cuando se toca una tabla, una query, un repositorio, un puerto, un endpoint o el middleware de auth.
 
 ---
 
@@ -41,7 +41,7 @@ Plantilla `templates/archtest/tenant_test.go` → `internal/archtest/tenant_test
 - **`TestQueries_FilterByTenant`** recorre `internal/*/adapters/postgres/queries/*.sql` y falla si un bloque `-- name:` no tiene `coach_id = @coach_id`. La excepción se declara debajo del nombre: `-- tenant: global — <porqué>`.
 - **`TestTenantChecks_Bite`** prueba que los dos chequeos muerden con fuentes de ejemplo.
 
-Si el nombre de la columna no es `coach_id`, se cambia en `tenantFilter` y en esta skill, en el mismo PR.
+Si el nombre de la columna no es `coach_id`, se cambia la constante `tenantColumn`.
 
 ## 4. Tests obligatorios
 

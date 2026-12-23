@@ -99,7 +99,8 @@ type Matches struct {
 - `//go:build integration` en la primera línea; el archivo termina en `_integration_test.go`.
 - `dbtest.Pool(t)` o `dbtest.Conn(t)` (plantilla `templates/db/dbtest/`): un schema propio por test, borrado al final, y el test **se niega a correr** si `DATABASE_URL` no apunta a un host local.
 - Las migraciones se aplican al schema del test con `migrate.Run(ctx, conn, migrate.Postgres, ms)`, o sea las mismas que van a DSQL.
-- Obligatorios por repositorio: lectura y escritura cross-tenant con 404 (skill `multi-tenancy-app-level` §4), replay del mismo `client_event_id`, traducción de `ErrNoRows` y de `23505`.
+- Con Postgres (RDS): `dbtest.New(t, ms)` de `templates/postgres/db/dbtest/`, que migra el schema y devuelve el pool con el rol de la API, sujeto a RLS.
+- Obligatorios por repositorio: lectura y escritura cross-tenant con 404 (skill `multi-tenancy-app-level` §4 o `multi-tenancy-postgres-rls` §5), replay del mismo `client_event_id`, traducción de `ErrNoRows` y de `23505`.
 - Una vez por módulo: `TestInTx_RetriesConcurrentConflicts` (plantilla), que fuerza un `40001` real.
 
 ## 6. Cobertura

@@ -1,0 +1,22 @@
+# Plantilla de stack-go: Postgres local con los mismos roles que RDS. Sin
+# contraseña (trust) y solo en 127.0.0.1. "app" es el producto por defecto:
+#   DATABASE_URL=postgres://app_api@127.0.0.1:5432/app?sslmode=disable
+#   MIGRATE_DATABASE_URL=postgres://app_migrator@127.0.0.1:5432/app?sslmode=disable
+name: app-local
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command: [postgres, -c, timezone=UTC]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ./db/bootstrap.sql:/docker-entrypoint-initdb.d/bootstrap.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # Por TCP: durante la inicialización Postgres solo escucha en el socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app_api -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

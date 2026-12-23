@@ -102,7 +102,7 @@ type Publisher interface {
 }
 ```
 
-- **No hay `Load` + `Save` separados para escribir.** Con la concurrencia optimista de DSQL, un reintento que no vuelve a leer pisa el cambio del otro. La lectura, la mutación y la escritura van juntas dentro de `Update`, y el adapter las corre en `db.InTx` (skill `persistence-sqlc-dsql` §4).
+- **No hay `Load` + `Save` separados para escribir.** Con la concurrencia optimista de DSQL, un reintento que no vuelve a leer pisa el cambio del otro. La lectura, la mutación y la escritura van juntas dentro de `Update`, y el adapter las corre en `db.InTx` (skill `persistence-sqlc-dsql` §4; en Postgres, `db.InTenant`, skill `persistence-sqlc-postgres` §3).
 - `fn` no hace I/O, no publica y no lee el reloj: puede correr hasta 5 veces. El instante se calcula **antes** (`at := h.Clock.Now()`).
 - Un puerto por necesidad, no un `Repository` con 15 métodos. Si una query nueva no encaja, es otro puerto.
 - **Cómo se verifica:** cada puerto tiene su fake en `<ctx>test` con `var _ application.Matches = (*Matches)(nil)`, y `go vet ./...` falla si el fake no lo implementa.
