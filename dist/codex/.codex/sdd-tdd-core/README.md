@@ -48,6 +48,7 @@ Cuando el repositorio resuelto no es el de la sesión, la línea de evidencia lo
 | `SDD_LAYOUT` | `layout` | `lite` | `lite`: un solo `feature.md` por feature; `classic`: un archivo por fase. Una feature con artefactos classic sigue en classic. Ver `ORCHESTRATOR.md` §1 |
 | `SDD_HANDOFF_MAX_CHARS` | `handoff_max_chars` | `2000` | Tope del prompt con el que se lanza un agente en lite: el handoff es por referencia (ruta + `T#` + `S#`). `0` = sin tope |
 | `SDD_HIGH_RISK_PATHS` | `high_risk_paths` | auth, security, payments, billing, webhooks, migrations | Rutas que suben el riesgo del diff a alto: review doble a ciegas y `security-reviewer` obligatorios |
+| `SDD_DEPLOY_GUARD` | `deploy_guard` | vacío | `deny`: el agente no despliega ni cambia infraestructura (synth, diff y tests pasan). `ask`: pregunta. Vacío = solo los patrones de producción |
 | `SDD_RELEASE_MIN_HOURS` · `SDD_RELEASE_AGE_ALLOW` | — | `72` · vacío | Madurez mínima de toda versión que entra a `pnpm-lock.yaml` o `go.sum` (`hooks/release-age.sh`) y paquetes exentos |
 
 ---
@@ -104,11 +105,12 @@ El que planifica no implementa; el que implementa no se revisa a sí mismo. `ver
 
 ## Hooks
 
-Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Cinco más no son hooks sino scripts que corren el orquestador, el verifier o el archiver: `gate2-auto.sh` (GATE 2 automático atado al sha; en una SDD de varios PR, solo con la sección del PR en curso), `review-plan.sh` (riesgo del diff → cuánta revisión), `release-age.sh` (madurez de las versiones nuevas del lockfile), `session-report.sh` (reporte de sesión en un archivo por día; `--handoff` imprime solo el último Handoff; con carpeta compartida, `--inbox` las consultas entre sesiones y `--since` los bloques nuevos) y `feature-archive.sh` (archiva en `feature-archive-PR<n>.md` lo cerrado de un PR después de su merge).
+Siete scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corren en cada tool call y no dependen de que el agente coopere. Seis más no son hooks sino scripts que corren el orquestador, el verifier o el archiver: `pr-api.sh` (abre y mergea PR por REST; mergea solo hacia la rama base, con GATE 2 y CI en verde), `gate2-auto.sh` (GATE 2 automático atado al sha; en una SDD de varios PR, solo con la sección del PR en curso), `review-plan.sh` (riesgo del diff → cuánta revisión), `release-age.sh` (madurez de las versiones nuevas del lockfile), `session-report.sh` (reporte de sesión en un archivo por día; `--handoff` imprime solo el último Handoff; con carpeta compartida, `--inbox` las consultas entre sesiones y `--since` los bloques nuevos) y `feature-archive.sh` (archiva en `feature-archive-PR<n>.md` lo cerrado de un PR después de su merge).
 
 | Hook | Evento | Qué hace |
 |---|---|---|
 | `pre-bash.sh` | `PreToolUse` / `Bash` | Guardrails de producción y git antes de ejecutar |
+| `pre-github.sh` | `PreToolUse` / herramientas de GitHub (solo Claude Code) | Los mismos guardrails de merge, rama base y deploy cuando el agente no pasa por la terminal |
 | `post-bash.sh` | `PostToolUse` + `PostToolUseFailure` / `Bash` | Registra evidencia TDD; verifica identidad y trailers del commit |
 | `pre-file.sh` | `PreToolUse` / `Read\|Edit\|Write\|MultiEdit` | Bloquea antes de que nada toque el disco |
 | `post-file.sh` | `PostToolUse` / `Edit\|Write\|MultiEdit` | Devuelve el problema al agente para que corrija; avisa (sin bloquear) si un artefacto nombra un sha que no es un commit del repositorio o si se registra un gate sin reporte del día (solo con carpeta de reportes compartida) |
@@ -121,7 +123,7 @@ Seis scripts en `hooks/`, registrados en [`hooks.json`](hooks/hooks.json). Corre
 
 ### Confirmación humana (`ask`)
 
-Comandos que parecen dirigidos a producción · push directo a la rama base · merge/rebase sobre ramas base · comandos destructivos sobre el árbol o ramas · `git commit -a` · `rm -rf` sobre rutas amplias · lectura de dumps, seeds o archivos de credenciales.
+Comandos que parecen dirigidos a producción · push directo a la rama base (también `HEAD:main` y `refs/heads/main`) · merge, escritura en una rama base o cambio de su protección por la API de GitHub · merge/rebase sobre ramas base · comandos destructivos sobre el árbol o ramas · `git commit -a` · `rm -rf` sobre rutas amplias · lectura de dumps, seeds o archivos de credenciales.
 
 ### Evidencia TDD
 
@@ -148,6 +150,8 @@ Con secretos y emails redactados por patrón, y estas marcas de sospecha: `WARN=
 Este log, `docs/sdd/.current` (el puntero de compatibilidad), `<feature>/.tdd-pending`, `docs/sdd/.tdd-pending-dirs` (el índice de las marcas que quedaron en otro repositorio, que `UserPromptSubmit` consume y borra al cerrar el turno) y `docs/sdd/.hook-errors.log` (donde los hooks anotan un payload que no pudieron leer, en vez de salir en silencio) son **estado de sesión: no se versionan** (`/adopt` los agrega al `.gitignore` del repo). El resto de los artefactos sí — ver `ORCHESTRATOR.md` §3.
 
 ### Límites conocidos de los detectores
+
+- **Deploy**: `SDD_DEPLOY_GUARD` reconoce las herramientas por nombre. Un script propio que despliega por dentro no se ve; lo cubren `SDD_PROD_MARKERS` y no dar credenciales.
 
 Los guardrails miran el **código** del comando, no el dato. El cuerpo de un heredoc se escribe en un archivo o se manda por stdin, así que un doc que lista `git commit --no-verify` entre las acciones prohibidas —o una spec que cita un marcador de producción— no dispara nada; la excepción es el heredoc que alimenta a un intérprete de shell (`bash <<'EOF'`), donde el cuerpo sí se ejecuta y se mira entero. La atribución de IA es al revés: ahí el cuerpo del heredoc puede ser el mensaje del commit (`git commit -F - <<'EOF'`), y se mira siempre.
 
@@ -196,6 +200,27 @@ Para trabajar con varias sesiones a la vez:
 - **Para auditar** una línea inesperada, `wt=` y `branch=` dicen de qué worktree y rama salió.
 
 ---
+
+### Sesiones en la nube
+
+Para que una sesión de Claude Code en la nube trabaje sola hasta `develop`:
+
+1. **Plugin en la cuenta.** Se agrega en claude.ai. Los marketplaces que declara el `settings.json` de un repo no se cargan en la nube.
+2. **Un repo por sesión, fuera de un Project.** Con varios repos, o en un hilo de Project, no se aplican los hooks ni los permisos del repo.
+3. **`sdd-hooks.env`** en la rama base:
+   ```bash
+   SDD_BASE_BRANCH=develop
+   SDD_AUTONOMY=auto
+   SDD_DEPLOY_GUARD=deny
+   SDD_HUMAN_PATHS='^infra/|^\.github/'
+   ```
+4. **`templates/settings.auto.json`** del stack como `settings.json`. La nube ignora `allow` pero respeta `ask`: con la plantilla normal se detiene en cada `git push`. La sesión se abre en modo automático.
+5. **Reglas de rama en GitHub**, que son la barrera real: los hooks leen el texto del comando y un script puede esquivarlos. En `main`, PR obligatorio y aprobación tuya; en `develop`, PR obligatorio y checks requeridos; en las dos, sin force-push ni borrado.
+6. **Sin credenciales de AWS** en el entorno.
+
+Antes de dejarla sola, pídele que corra `gh auth token`: si el hook no lo deniega, el plugin no está activo y no hay guardrails.
+
+El **GATE 1 sigue siendo humano** en nivel `full`: la sesión se detiene tras el diseño hasta el `acepto`. Los reportes de sesión y la evidencia TDD viven en la máquina de esa sesión; entre sesiones solo se comparte lo que llega al repo.
 
 ## Ciclo de vida de los artefactos
 

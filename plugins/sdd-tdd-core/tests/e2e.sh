@@ -874,6 +874,150 @@ t "en la base el merge pregunta"           "$(acmd 'gh pr merge 3 --squash')" as
 t "rebase parado en la base pregunta"      "$(acmd 'git rebase feat/x develop')" ask
 rm -rf "$A"
 
+sec "Sesiones en la nube · merge y escritura por la API de GitHub"
+t "merge por gh api en strict"             "$(cmd 'gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=squash')"  ask
+t "merge por curl a la API"                "$(cmd 'curl -X PUT https://api.github.com/repos/o/r/pulls/12/merge')"   ask
+t "merge de ramas por la API"              "$(cmd 'gh api repos/o/r/merges -f base=main -f head=develop')"          ask
+t "merge por GraphQL"                      "$(cmd 'gh api graphql -f query="mutation { mergePullRequest(input: {}) { clientMutationId } }"')" ask
+t "mover main por la API"                  "$(cmd 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc')"      ask
+t "commit directo por contents"            "$(cmd 'gh api --method PUT repos/o/r/contents/a.txt -f message=x')"     ask
+t "tocar la protección de rama"            "$(cmd 'gh api -X DELETE repos/o/r/branches/main/protection')"           ask
+t "tocar un ruleset"                       "$(cmd 'gh api --method=PUT repos/o/r/rulesets/7 -f enforcement=disabled')" ask
+t "leer un ruleset pasa"                   "$(cmd 'gh api repos/o/r/rulesets')"                                     allow
+t "leer contents pasa"                     "$(cmd 'gh api repos/o/r/contents/a.txt')"                               allow
+t "leer un PR pasa"                        "$(cmd 'gh api repos/o/r/pulls/12')"                                     allow
+t "abrir un PR por la API pasa"            "$(cmd 'gh api repos/o/r/pulls -f base=develop -f head=feat/x')"         allow
+t "el script de PR pasa el hook"           "$(cmd 'bash /p/hooks/pr-api.sh merge 12 --wait 20')"                    allow
+t "push HEAD:main"                         "$(cmd 'git push origin HEAD:main')"                                     ask
+t "push HEAD:refs/heads/main"              "$(cmd 'git push origin HEAD:refs/heads/main')"                          ask
+t "push +main"                             "$(cmd 'git push origin +main')"                                         ask
+t "push entre comillas a la base"          "$(cmd 'git push origin "HEAD:develop"')"                                ask
+t "rama que contiene main pasa"            "$(cmd 'git push origin HEAD:fix/main-menu')"                            allow
+
+sec "Sesiones en la nube · SDD_DEPLOY_GUARD"
+dg(){ local o; o="$(printf '%s' "$(jq -nc --arg c "$2" '{tool_name:"Bash",tool_input:{command:$c}}')" \
+  | env SDD_DEPLOY_GUARD="$1" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/pre-bash.sh" 2>/dev/null)"
+  if [ -z "$o" ]; then echo allow; else printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision'; fi; }
+for c in 'cdk deploy --all' 'npx cdk deploy ApiStack' 'pnpm exec cdk --profile dev deploy X' 'npx aws-cdk@2 destroy X' \
+         'cdk bootstrap' 'cd infra && cdk deploy' 'sam deploy --guided' 'aws cloudformation deploy --stack-name x' \
+         'aws --profile dev cloudformation execute-change-set --change-set-name x' 'aws lambda update-function-code --function-name x' \
+         'aws s3 sync dist s3://bucket' 'terraform apply' 'tofu destroy' 'pulumi up' 'npx serverless deploy' 'make deploy' 'pnpm run deploy:staging' \
+         'bash -c "cdk deploy"' 'gh workflow run deploy.yml' 'gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=develop'; do
+  t "deny · $c" "$(dg deny "$c")" deny
+done
+for c in 'cdk synth' 'npx cdk diff' 'cdklocal deploy' 'pnpm --filter infra test' 'terraform plan' 'git commit -m "docs: explain cdk deploy"' \
+         'pnpm --filter api deploy out' 'cat infra/lib/deploy-stack.ts' 'aws s3 ls' 'gh workflow list' 'gh api repos/o/r/actions/runs'; do
+  t "deny deja pasar · $c" "$(dg deny "$c")" allow
+done
+t "ask pregunta"                           "$(dg ask 'cdk deploy')"   ask
+t "vacío: como antes"                      "$(dg '' 'cdk deploy')"    allow
+t "un valor mal escrito deniega"           "$(dg dney 'cdk deploy')"  deny
+
+sec "Sesiones en la nube · herramientas de GitHub integradas"
+gt(){ local o; o="$(jq -nc --arg n "$2" --argjson i "$3" '{tool_name:$n,tool_input:$i}' \
+  | env SDD_AUTONOMY="$1" SDD_DEPLOY_GUARD="${4:-}" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/pre-github.sh" 2>/dev/null)"
+  if [ -z "$o" ]; then echo allow; else printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision'; fi; }
+t "merge en strict pregunta"               "$(gt strict mcp__github__merge_pull_request '{"pull_number":3}')"         ask
+t "merge en auto manda al script"          "$(gt auto mcp__github__merge_pull_request '{"pull_number":3}')"           deny
+t "auto-merge en auto manda al script"     "$(gt auto mcp__github__enable_pr_auto_merge '{"pullNumber":3}')"          deny
+t "push_files a main"                      "$(gt auto mcp__github__push_files '{"branch":"main"}')"                   ask
+t "escribir a refs/heads/develop"          "$(gt auto mcp__github__create_or_update_file '{"branch":"refs/heads/develop"}')" ask
+t "escribir sin rama va a la default"      "$(gt auto mcp__github__delete_file '{}')"                                 ask
+t "escribir en la rama de feature"         "$(gt auto mcp__github__push_files '{"branch":"feat/x"}')"                 allow
+t "lanzar un workflow con deny"            "$(gt auto mcp__github__run_workflow '{}' deny)"                           deny
+t "lanzar un workflow sin la clave"        "$(gt auto mcp__github__run_workflow '{}')"                                allow
+t "leer un PR"                             "$(gt auto mcp__github__pull_request_read '{}')"                           allow
+
+# pr-api.sh contra un `gh` falso: responde lo que dejan los archivos de $K y anota las
+# escrituras en $K/writes. Lo que se prueba es cuándo mergea y, sobre todo, cuándo no.
+sec "Sesiones en la nube · pr-api.sh abre y mergea por REST"
+K="$(mktemp -d "${TMPDIR:-/tmp}/sdd-api.XXXXXX")"; P="$K/repo"; mkdir -p "$K/bin" "$P"
+cat > "$K/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = api ] || { echo "HTTP 403: GraphQL" >&2; exit 1; }
+shift; m=GET; path=""; args="$*"
+while [ $# -gt 0 ]; do case "$1" in
+  -X) m="$2"; shift 2 ;; -f|-F|--jq) shift 2 ;; -*) shift ;; *) path="$1"; shift ;; esac; done
+[ "$m" = GET ] || printf '%s\n' "$args" >> "$K/writes"
+case "$m $path" in
+  "GET repos/o/r/pulls?"*) cat "$K/list" ;;
+  "GET repos/o/r/pulls/"*) cat "$K/pr" ;;
+  *check-runs*) cat "$K/checks" ;;
+  "GET "*/status) cat "$K/status" ;;
+  "POST repos/o/r/pulls") echo '{"number":7,"html_url":"https://github.com/o/r/pull/7"}' ;;
+  "PUT repos/o/r/pulls/7/merge") echo '{"merged":true,"sha":"1111111111111111111111111111111111111111"}' ;;
+  *) echo "sin respuesta para $m $path" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$K/bin/gh"; export K
+git -C "$P" init -q -b develop .
+git -C "$P" config --local user.name "Dev Prueba"; git -C "$P" config --local user.email "dev@example.com"
+git -C "$P" remote add origin "http://proxy@127.0.0.1:9/git/o/r.git"
+mkdir -p "$P/.agentic" "$P/src"
+printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\n' > "$P/.agentic/sdd-hooks.env"
+printf 'x\n' > "$P/src/a.ts"; git -C "$P" add -A; git -C "$P" commit -qm "chore: init"
+git -C "$P" switch -qc feat/x; printf 'y\n' > "$P/src/a.ts"; git -C "$P" commit -qam "feat(x): change"
+api(){ (cd "$P" && env -u SDD_AUTONOMY -u SDD_BASE_BRANCH PATH="$K/bin:$PATH" CLAUDE_PROJECT_DIR="$P" bash "$HOOKS/pr-api.sh" "$@" >"$K/out" 2>&1; echo $?); }
+said(){ grep -c "$1" "$K/out"; }
+prj(){ jq -nc --arg s "$(git -C "$P" rev-parse HEAD)" --arg b "${1:-develop}" --arg st "${2:-open}" --argjson d "${3:-false}" \
+  '{number:7,state:$st,draft:$d,merged:false,base:{ref:$b},head:{sha:$s,ref:"feat/x"}}' > "$K/pr"; }
+ok_checks='{"total_count":2,"check_runs":[{"name":"ci","status":"completed","conclusion":"success"},{"name":"opt","status":"completed","conclusion":"skipped"}]}'
+green(){ printf '%s' "$ok_checks" > "$K/checks"; echo '{"total_count":0,"state":"pending"}' > "$K/status"; }
+merges(){ grep -c 'pulls/7/merge' "$K/writes" 2>/dev/null || true; }
+: > "$K/writes"; echo '[]' > "$K/list"; prj; green
+printf '## Qué cambia\nx\n' > "$K/body.md"
+t "open crea el PR contra la base"         "$(api open --title 'feat(x): change' --body-file "$K/body.md")" 0
+t "con base=develop"                       "$(grep -c 'base=develop' "$K/writes")" 1
+echo '[{"number":7,"html_url":"https://github.com/o/r/pull/7"}]' > "$K/list"; : > "$K/writes"
+t "open no duplica un PR abierto"          "$(api open --title 'feat(x): change' --body-file "$K/body.md")/$(wc -l < "$K/writes" | tr -d ' ')" 0/0
+echo '[]' > "$K/list"
+t "open rechaza atribución de IA"          "$(api open --title 'feat(x): generated with x' --body-file "$K/body.md")" 1
+t "sin GATE 2 registrado no mergea"        "$(api merge 7)" 1
+PF="$P/docs/sdd/0001-x"; mkdir -p "$PF"
+printf '0001-x\n' > "$(git -C "$P" rev-parse --absolute-git-dir)/sdd-current"
+gate(){ printf 'GATE 2 · auto · sha: %s\n' "$(git -C "$P" rev-parse HEAD)" >| "$PF/gates.md"; }
+gate
+prj main;              t "PR contra main: nunca"           "$(api merge 7)/$(said 'main')" 1/1
+prj develop closed;    t "PR cerrado"                      "$(api merge 7)" 1
+prj develop open true; t "PR en borrador"                  "$(api merge 7)" 1
+prj; jq '.head.sha="0000000000000000000000000000000000000000"' "$K/pr" > "$K/pr2" && mv "$K/pr2" "$K/pr"
+t "el PR no tiene el HEAD local"           "$(api merge 7)" 1
+prj; echo '{"total_count":0,"check_runs":[]}' > "$K/checks"
+t "sin ningún check no es verde"           "$(api merge 7)" 3
+echo '{"total_count":1,"check_runs":[{"name":"ci","status":"in_progress","conclusion":null}]}' > "$K/checks"
+t "check corriendo"                        "$(api merge 7)" 3
+echo '{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"failure"}]}' > "$K/checks"
+t "check en rojo"                          "$(api merge 7)/$(said 'ci')" 1/1
+echo '{"total_count":101,"check_runs":[{"name":"ci","status":"completed","conclusion":"success"}]}' > "$K/checks"
+t "lista de checks incompleta"             "$(api merge 7)" 1
+green; echo '{"total_count":1,"state":"failure"}' > "$K/status"
+t "commit status en rojo"                  "$(api merge 7)" 1
+green; echo 'no es json' > "$K/pr"
+t "respuesta ilegible de la API"           "$(api merge 7)" 1
+prj; printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_DEPLOY_GUARD=\n' > "$P/.agentic/sdd-hooks.env"
+t "configuración de guardrails tocada"     "$(api merge 7)" 1
+git -C "$P" checkout -q -- .agentic
+mkdir -p "$P/.claude"; printf 'SDD_AUTONOMY=auto\n' > "$P/.claude/sdd-hooks.env"
+t "configuración nueva sin commitear"      "$(api merge 7)" 1
+printf '.claude/\n' > "$P/.git/info/exclude"; prj main
+t "ignorada por git no cuenta"             "$(api merge 7)/$(said "va a 'main'")" 1/1
+rm -rf "$P/.claude"; prj
+t "hasta aquí ningún merge salió"          "$(merges)" 0
+t "todo en orden: mergea"                  "$(api merge 7)" 0
+t "con squash y atado al sha"              "$(grep -c "merge_method=squash.*sha=$(git -C "$P" rev-parse HEAD)" "$K/writes")" 1
+t "imprime el sha del merge"               "$(said '1111111111111111111111111111111111111111')" 1
+t "gh api crudo con gate manda al script"  "$( (jq -nc --arg d "$P" '{tool_name:"Bash",cwd:$d,tool_input:{command:"gh api -X PUT repos/o/r/pulls/7/merge"}}' | env -u SDD_AUTONOMY -u SDD_BASE_BRANCH CLAUDE_PROJECT_DIR="$P" bash "$HOOKS/pre-bash.sh") | jq -r '.hookSpecificOutput.permissionDecision')" deny
+printf 'z\n' > "$P/src/a.ts"; git -C "$P" commit -qam "fix(x): late"; prj
+t "un commit posterior al gate no mergea"  "$(api merge 7)" 1
+gate; git -C "$P" switch -q develop; prj
+t "parado en la base no mergea"            "$(api merge 7)" 1
+git -C "$P" switch -q feat/x
+sed -i.bak 's/=auto/=strict/' "$P/.agentic/sdd-hooks.env"; rm -f "$P/.agentic/sdd-hooks.env.bak"
+t "en strict no mergea"                    "$(api merge 7)" 1
+printf 'SDD_BASE_BRANCH=develop\nSDD_AUTONOMY=auto\nSDD_HUMAN_PATHS=\n' > "$P/.agentic/sdd-hooks.env"
+t "gate2-auto: configuración tocada es humano" "$( (cd "$P" && env -u SDD_AUTONOMY CLAUDE_PROJECT_DIR="$P" bash "$HOOKS/gate2-auto.sh" 2>&1) | grep -c 'sdd-hooks.env')" 1
+rm -rf "$K"; unset K
+
 sec "Autonomía · merge automático de PR solo de documentación"
 D="$(mktemp -d "${TMPDIR:-/tmp}/sdd-docs.XXXXXX")"
 git -C "$D" init -q -b develop .
@@ -1016,6 +1160,7 @@ t "el archivo conserva las tareas"           "$(grep -c '^- \[x\] T[127] ' "$MF/
 t "las specs siguen en feature.md"           "$(grep -c '^S1\. ' "$MF/feature.md")" 1
 t "no se archiva dos veces"                  "$(fcode 1)" 1
 t "3 tareas terminadas: el implementer pasa" "$(mtask)" allow
+git -C "$M" checkout -q -- .agentic
 t "gate del PR 2 con el PR 1 archivado"      "$(mcode)" 0
 farch 2 >/dev/null
 t "PR 2 archivado: el gate lee su archivo"   "$(mcode SDD_PR=2)" 0

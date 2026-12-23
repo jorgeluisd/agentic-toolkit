@@ -21,6 +21,31 @@ lc="$(printf '%s' "$code" | tr '[:upper:]' '[:lower:]')"
 # llamada en paralelo puede seguir corriendo y su evento todavía no llegó (common.sh).
 flush_pending_test
 
+# El texto entre comillas es dato (el cuerpo de un PR, un -m), no un flag ni un comando.
+unq="$(printf '%s' "$lc" | sed -E "s/\"[^\"]*\"/\"\"/g; s/'[^']*'/''/g")"
+
+# 0b) Despliegues (SDD_DEPLOY_GUARD), antes que el guardrail de producción porque deny
+# manda sobre ask. Lo citado cuenta solo si lo ejecuta un intérprete (bash -c, eval).
+if [ -n "$DEPLOY_GUARD" ]; then
+  dep="$unq"
+  printf '%s' "$lc" | grep -Eq '(^|[^a-z])(ba|z)?sh[[:space:]]+-[a-z]*c|(^|[^a-z])eval[[:space:]]' && dep="$lc"
+  _b="(^|[[:space:];&|(/\"'])"; _o='[[:space:]]([^;&|]*[[:space:]])?'; _e="([[:space:];&|)\"':]|\$)"
+  if printf '%s' "$dep" | grep -Eq "${_b}(aws-)?cdk(@[^[:space:]]+)?${_o}(deploy|destroy|bootstrap|watch|import|migrate|rollback|gc)${_e}\
+|${_b}sam${_o}(deploy|sync|delete)${_e}\
+|${_b}(terraform|tofu|terragrunt)${_o}(apply|destroy|import)${_e}\
+|${_b}pulumi${_o}(up|update|destroy|import)${_e}\
+|${_b}(serverless|sls)${_o}(deploy|remove)${_e}\
+|${_b}aws${_o}cloudformation${_o}(deploy|(create|update|delete|execute)-[a-z-]+)${_e}\
+|${_b}aws${_o}[a-z0-9-]+${_o}(create|update|delete|put|publish|modify|run|start|stop|terminate|attach|detach)-[a-z-]+${_e}\
+|${_b}aws${_o}s3${_o}(sync|cp|mv|rm|mb|rb)${_e}\
+|${_b}(make|task|just)${_o}deploy${_e}\
+|${_b}(pnpm|npm|yarn|bun)${_o}run[[:space:]]+deploy${_e}\
+|${_b}gh${_o}workflow${_o}run${_e}\
+|(gh[[:space:]]+api|api\.github\.com).*/(dispatches|pending_deployments)${_e}"; then
+    deploy_guard "este comando despliega o cambia infraestructura"; exit 0
+  fi
+fi
+
 # 1) Producción: marcadores del proyecto (userConfig) + patrones genéricos.
 prod=0
 if [ -n "$PROD_MARKERS" ] && printf '%s' "$code" | grep -Eq "$PROD_MARKERS"; then prod=1; fi
@@ -45,14 +70,13 @@ fi
 if printf '%s' "$lc" | grep -Eq 'git[[:space:]]+push.*(--force([[:space:]]|$)|-f([[:space:]]|$))' && ! printf '%s' "$lc" | grep -q -- '--force-with-lease'; then
   deny "Prohibido git push --force. Usa --force-with-lease solo con confirmación humana explícita."; exit 0
 fi
-# El texto entre comillas es dato (el cuerpo de un PR, un -m), no un flag: se descarta
-# antes de buscar --no-verify. Si el flag mismo va entre comillas, igual es un flag.
-unq="$(printf '%s' "$lc" | sed -E "s/\"[^\"]*\"/\"\"/g; s/'[^']*'/''/g")"
+# Lo citado se descarta antes de buscar --no-verify. Si el flag mismo va entre comillas,
+# igual es un flag.
 if { printf '%s' "$unq" | grep -Eq 'git[[:space:]]+(commit|push)([^;&|]*)--no-verify'; } \
    || printf '%s' "$lc" | grep -Eq "git[[:space:]]+(commit|push)[^;&|]*[\"']--no-verify[\"']"; then
   deny "Prohibido --no-verify: los hooks de git son parte de los guardrails."; exit 0
 fi
-if printf '%s' "$lc" | grep -Eq "git[[:space:]]+push[[:space:]].*[[:space:]](origin[[:space:]]+)?(main|master|$BASE_BRANCH)([[:space:]]|:|$)"; then
+if printf '%s' "$lc" | grep -Eq "git[[:space:]]+push[[:space:]].*[[:space:]:+\"'](refs/heads/)?(main|master|$BASE_BRANCH)([[:space:]:\"']|$)"; then
   ask "GUARDRAIL GIT: push directo a una rama base (main/master/$BASE_BRANCH). El flujo es rama de feature → PR → merge humano. Aprueba solo si es un release autorizado."; exit 0
 fi
 # Merge o rebase que nombra una rama base: actualizar la rama de feature desde la base
@@ -77,6 +101,22 @@ if printf '%s' "$lc" | grep -Eq '(^|[[:space:];&|])gh[[:space:]]+pr[[:space:]]+m
     : # PR que solo toca documentación permitida (SDD_DOCS_AUTO_PATHS): el merge sigue.
   else
     ask "GUARDRAIL MERGE: no hay un GATE 2 APROBADO registrado para el HEAD actual (o el modo es strict, o estás en la rama base). Corre gate2-auto.sh o decide el GATE 2 como humano."; exit 0
+  fi
+fi
+
+# 2a') Lo mismo por la API de GitHub, que no pasa por git ni por `gh pr`. Un merge crudo no
+# comprueba la rama base ni el CI: con el GATE 2 registrado se manda a pr-api.sh; sin él
+# decide un humano. También escribir una rama base o tocar su protección.
+if printf '%s' "$lc" | grep -Eq '(^|[[:space:];&|(])gh[[:space:]]+api[[:space:]]|api\.github\.com'; then
+  if printf '%s' "$lc" | grep -Eq "/pulls/[^/[:space:]]+/merge([[:space:]\"']|$)|repos/[^[:space:]]+/merges([[:space:]\"']|$)|mergepullrequest|enablepullrequestautomerge"; then
+    if [ "$AUTONOMY" = auto ] && ! on_base_branch && gate2_recorded_for_head; then
+      deny "El merge sale por pr-api.sh merge <n>: comprueba la rama base, el GATE 2 y el CI, y ata el merge al sha."; exit 0
+    fi
+    ask "GUARDRAIL MERGE: merge por la API sin un GATE 2 que cubra el HEAD. Decide un humano."; exit 0
+  fi
+  if printf '%s' "$lc" | grep -Eq '(-x|--method|--request)[[:space:]=]*["'"'"']?(put|patch|post|delete)' \
+    && printf '%s' "$lc" | grep -Eq "/contents/|/git/refs/heads/(main|master|$BASE_BRANCH)([[:space:]\"']|$)|/rulesets|/branches/[^[:space:]]+/protection"; then
+    ask "GUARDRAIL GIT: escritura por la API sobre archivos, una rama base o su protección. El flujo es rama de feature → PR."; exit 0
   fi
 fi
 if printf '%s' "$lc" | grep -Eq 'git[[:space:]]+(reset[[:space:]]+--hard|clean[[:space:]]+-[a-z]*f|branch[[:space:]]+-D|checkout[[:space:]]+--[[:space:]]+\.|restore[[:space:]]+\.)'; then

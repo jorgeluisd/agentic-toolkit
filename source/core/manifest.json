@@ -1,7 +1,7 @@
 {
   "name": "sdd-tdd-core",
   "displayName": "SDD/TDD Core",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "description": "Proceso de desarrollo guiado por especificacion con Strict TDD, agnostico de lenguaje y de agente: layout lite con un solo feature.md (explorer, proposer opcional, designer, implementer, verifier, code-reviewer, security-reviewer, archiver) o classic de 10 fases, 2 gates humanos, protocolo de artefactos, comandos de sesion, skills de proceso (strict-tdd, delivery-workflow) y guardrails por hooks. Requiere un plugin de stack (stack-typescript, stack-go u otro) que aporte las skills tecnicas.",
   "author": {
     "name": "Jorge Diaz",
@@ -39,6 +39,16 @@
       "script": "pre-file.sh",
       "timeout": 5,
       "statusMessage": "Guardrail: archivos sensibles"
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "mcp__.*[gG]it[hH]ub.*",
+      "script": "pre-github.sh",
+      "timeout": 5,
+      "statusMessage": "Guardrails: merge y rama base",
+      "targets": [
+        "claude"
+      ]
     },
     {
       "event": "PreToolUse",
@@ -159,6 +169,11 @@
       "title": "Rutas de riesgo alto (regex)",
       "default": "(^|/)(auth|security|payments?|billing|webhooks?|migrations?)/",
       "description": "Si el diff toca alguna, review-plan.sh y gate2-auto.sh exigen review doble a ciegas (07-review-2.md) y security-reviewer."
+    },
+    "deploy_guard": {
+      "title": "Despliegues desde el agente",
+      "default": "",
+      "description": "deny: el agente no puede desplegar ni cambiar infraestructura (cdk, sam, terraform, pulumi, serverless, escrituras con aws, lanzar workflows); si puede sintetizar, comparar y probar. ask: pregunta. Vacio = solo los patrones de produccion."
     },
     "reports_dir": {
       "title": "Carpeta de reportes de sesion",

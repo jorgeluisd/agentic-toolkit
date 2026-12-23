@@ -22,7 +22,7 @@
 # Claves que el archivo del proyecto puede definir. Se guarda lo que traía el
 # entorno para que una re-resolución recargue desde cero: si no, el repositorio B
 # hereda las claves que el archivo de A definió y B no.
-SDD_KEYS="SDD_PROD_MARKERS SDD_BASE_BRANCH SDD_TENANT_FIELD SDD_ARTIFACT_STORE SDD_ARTIFACTS_DIR SDD_PROGRESS_KEEP_TASKS SDD_COMMENT_MAX_BLOCK SDD_COMMENT_MAX_PCT SDD_TEST_CMD_RE SDD_AUTONOMY SDD_HUMAN_PATHS SDD_DOCS_AUTO_PATHS SDD_DOCS_HUMAN_PATHS SDD_LAYOUT SDD_HANDOFF_MAX_CHARS SDD_HIGH_RISK_PATHS SDD_REPORTS_DIR"
+SDD_KEYS="SDD_PROD_MARKERS SDD_BASE_BRANCH SDD_TENANT_FIELD SDD_ARTIFACT_STORE SDD_ARTIFACTS_DIR SDD_PROGRESS_KEEP_TASKS SDD_COMMENT_MAX_BLOCK SDD_COMMENT_MAX_PCT SDD_TEST_CMD_RE SDD_AUTONOMY SDD_HUMAN_PATHS SDD_DOCS_AUTO_PATHS SDD_DOCS_HUMAN_PATHS SDD_LAYOUT SDD_HANDOFF_MAX_CHARS SDD_HIGH_RISK_PATHS SDD_REPORTS_DIR SDD_DEPLOY_GUARD"
 for _k in $SDD_KEYS; do eval "_sdd_env_$_k=\${$_k:-}"; done
 
 # _sdd_env_file <raíz>: ruta del archivo de configuración del repositorio, en orden
@@ -150,6 +150,10 @@ _sdd_configure() {
   HIGH_RISK_PATHS="${SDD_HIGH_RISK_PATHS:-${CLAUDE_PLUGIN_OPTION_HIGH_RISK_PATHS:-(^|/)(auth|security|payments?|billing|webhooks?|migrations?)/}}"
   # Carpeta de los reportes de sesión (session-report.sh). Se resuelve en reports_root.
   REPORTS_DIR="${SDD_REPORTS_DIR:-${CLAUDE_PLUGIN_OPTION_REPORTS_DIR:-}}"
+  # Despliegues desde el agente: vacío = solo los patrones de producción de siempre;
+  # ask pregunta; deny los prohíbe. Un valor que no se entiende cuenta como deny.
+  DEPLOY_GUARD="${SDD_DEPLOY_GUARD:-${CLAUDE_PLUGIN_OPTION_DEPLOY_GUARD:-}}"
+  case "$DEPLOY_GUARD" in ""|ask|deny) ;; *) DEPLOY_GUARD=deny ;; esac
   # Gestor de paquetes JS del proyecto (guardrail npm/yarn): solo si hay pnpm-lock.yaml.
   PNPM_PROJECT=0; [ -f "$PROJECT_DIR/pnpm-lock.yaml" ] && PNPM_PROJECT=1
   return 0
@@ -422,6 +426,25 @@ docs_only_diff() {
   printf '%s\n' "$files" | grep -Eq "$DOCS_HUMAN_PATHS" && return 1
   [ -n "$HUMAN_PATHS" ] && printf '%s\n' "$files" | grep -Eq "$HUMAN_PATHS" && return 1
   return 0
+}
+
+# guard_config_changed: el sdd-hooks.env del worktree no es el de la rama base (cambiado,
+# commiteado o no, o nuevo y sin ignorar). Ese archivo define qué puede hacer el agente
+# solo, así que un cambio suyo nunca se aprueba a sí mismo.
+guard_config_changed() {
+  local wt base mb f
+  sdd_worktree
+  wt="${WORKTREE_DIR:-$PROJECT_DIR}"; base="$BASE_BRANCH"
+  git -C "$wt" rev-parse -q --verify "origin/$BASE_BRANCH" >/dev/null && base="origin/$BASE_BRANCH"
+  mb="$(git -C "$wt" merge-base "$base" HEAD 2>/dev/null)" || return 0
+  for f in .agentic/sdd-hooks.env .claude/sdd-hooks.env; do
+    if git -C "$wt" cat-file -e "$mb:$f" 2>/dev/null; then
+      git -C "$wt" diff --quiet "$mb" -- "$f" || return 0
+    elif [ -f "$wt/$f" ] && ! git -C "$wt" check-ignore -q "$f"; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 # gate2_recorded_for_head: la feature activa tiene un `GATE 2 · auto · sha: <sha>` que
@@ -825,6 +848,14 @@ jq_get() { _sdd_field "$INPUT" "$1"; }
 # PreToolUse: pedir confirmación humana / denegar.
 ask()  { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n' "$(printf '%s' "$1" | jq -Rs .)"; }
 deny() { printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(printf '%s' "$1" | jq -Rs .)"; }
+# deploy_guard <qué>: aplica SDD_DEPLOY_GUARD. Devuelve 1, sin imprimir, si está apagado.
+deploy_guard() {
+  case "$DEPLOY_GUARD" in
+    deny) deny "GUARDRAIL DEPLOY: $1, y SDD_DEPLOY_GUARD=deny. La infraestructura se escribe y se prueba (synth, diff, tests); desplegarla es de un humano." ;;
+    ask) ask "GUARDRAIL DEPLOY: $1. Confirma." ;;
+    *) return 1 ;;
+  esac
+}
 # PostToolUse: devolver el problema al agente para que lo corrija.
 block_post() { printf '{"decision":"block","reason":%s}\n' "$(printf '%s' "$1" | jq -Rs .)"; }
 

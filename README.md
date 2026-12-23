@@ -145,6 +145,10 @@ El core lee unos pocos valores que no puede adivinar. Se pueden declarar en dos 
 | `SDD_DOCS_HUMAN_PATHS` | `docs_human_paths` | `(^|/)adrs?/` | Rutas de documentación que siguen siendo decisión humana aunque estén en `SDD_DOCS_AUTO_PATHS` (ADR, pricing, legales) |
 | `SDD_REPORTS_DIR` | `reports_dir` | `.agentic/reports` | Carpeta donde `hooks/session-report.sh` agrega el reporte de cada sesión (`<carpeta>/<AAAA-MM-DD>/reporte-<rol>.md`), en cada tramo, gate y pregunta al humano. Relativa al checkout principal, absoluta o con `~`; mejor fuera del repo ([`delivery-workflow` §10b](source/core/skills/delivery-workflow/SKILL.md)) |
 
+### Sesiones en la nube
+
+Qué configurar para que una sesión de Claude Code en la nube llegue sola hasta `develop`, nunca a `main` y sin desplegar: [`source/core/README.md`](source/core/README.md#sesiones-en-la-nube).
+
 ### Autonomía: GATE 2 automático
 
 Con `SDD_AUTONOMY=auto` el humano deja de aprobar push, PR y merge de cada feature y se queda solo con las decisiones que una máquina no puede tomar. Después del verifier, el code-reviewer y el security-reviewer, el orquestador corre `hooks/gate2-auto.sh`, que exige:
