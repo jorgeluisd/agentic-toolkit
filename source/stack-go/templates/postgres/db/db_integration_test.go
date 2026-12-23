@@ -3,6 +3,7 @@
 package db
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,10 +42,10 @@ func id(t *testing.T, s string) tenant.ID {
 	return v
 }
 
-func count(t *testing.T, tx pgx.Tx) int {
+func count(ctx context.Context, t *testing.T, tx pgx.Tx) int {
 	t.Helper()
 	var n int
-	require.NoError(t, tx.QueryRow(t.Context(), "SELECT count(*) FROM items").Scan(&n))
+	require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM items").Scan(&n))
 	return n
 }
 
@@ -58,11 +59,11 @@ func TestInTenant_IsolatesTenantsWithoutAWhereClause(t *testing.T) {
 	require.ErrorContains(t, InTenant(ctx, pool, id(t, tenantB), insert), "row-level security")
 
 	require.NoError(t, ReadTenant(ctx, pool, id(t, tenantA), func(tx pgx.Tx) error {
-		require.Equal(t, 1, count(t, tx))
+		require.Equal(t, 1, count(ctx, t, tx))
 		return nil
 	}))
 	require.NoError(t, InTenant(ctx, pool, id(t, tenantB), func(tx pgx.Tx) error {
-		require.Equal(t, 0, count(t, tx))
+		require.Equal(t, 0, count(ctx, t, tx))
 		tag, err := tx.Exec(ctx, "UPDATE items SET n = 9")
 		require.Zero(t, tag.RowsAffected())
 		return err
@@ -77,7 +78,7 @@ func TestInTenant_TenantDiesWithTheTransaction(t *testing.T) {
 	}))
 	require.EqualValues(t, 1, pool.Stat().TotalConns(), "tiene que ser la misma conexión")
 	require.NoError(t, InGlobal(ctx, pool, func(tx pgx.Tx) error {
-		require.Equal(t, 0, count(t, tx))
+		require.Equal(t, 0, count(ctx, t, tx))
 		return nil
 	}))
 }
