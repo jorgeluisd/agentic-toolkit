@@ -116,6 +116,20 @@ EOF
 
 En el PR real, cada `<símbolo>` se reemplaza por el comando resuelto. **Cómo se verifica:** el paso 10 de §8 falla si el título o el body del PR mencionan atribución de IA; el paso 11 rechaza cualquier cabecera `## ` distinta de las tres.
 
+## 7b. PR y merge por la API
+
+`gh pr` usa GraphQL y en una sesión en la nube responde 403. `pr-api.sh` hace lo mismo por REST y sirve también en local:
+
+```bash
+bash {{PLUGIN_ROOT}}/hooks/pr-api.sh open --title "feat(orders): allow cancelling an order" --body-file /tmp/pr.md
+bash {{PLUGIN_ROOT}}/hooks/pr-api.sh checks 12
+bash {{PLUGIN_ROOT}}/hooks/pr-api.sh merge 12 --wait 20
+```
+
+`merge` solo actúa en modo auto y se niega si el PR no va a la rama base, si su head no es el HEAD local cubierto por el GATE 2, si la rama cambia `sdd-hooks.env` o si el CI no está en verde; un repo sin ningún check no se mergea solo. Sale 0 si mergeó (imprime el sha del merge, que es el que usa el `archiver`), 1 si se niega y 3 si el CI no terminó: con 3 se espera y se repite, con 1 se corrige la causa o decide el humano. No se busca otra ruta para mergear.
+
+**Sesiones en paralelo:** si la base avanzó y hay conflicto, se trae la base a la rama, se vuelve a verificar y se registra otra vez el GATE 2; el registro anterior ya no cubre el HEAD.
+
 ## 8. CI mínimo (orden fijo)
 
 | # | Paso | Comando | Qué corta |
@@ -165,7 +179,7 @@ bash {{PLUGIN_ROOT}}/hooks/session-report.sh <rol> <archivo-con-el-reporte>   # 
 - **Cómo:** el script agrega al final un bloque con la hora, la rama y el sha. Nunca se reescribe ni se edita lo anterior.
 - **Qué lleva:** el mismo reporte del chat, completo: lo que hizo (también fuera del repo: scripts, evidencia, consolas), el estado de checks y PR con sus sha, lo que propone y **las preguntas exactas para el humano**, numeradas.
 - **Qué no lleva:** secretos ni datos personales. El script se niega a escribir si encuentra un posible secreto, un teléfono o un correo que no sea de ejemplo ni la identidad del repo.
-- **Sha:** todo sha del reporte (commits, head del PR, merge) sale de git rev-parse o de la API (`gh pr view --json headRefOid,mergeCommit`), nunca tipeado ni de memoria. El script avisa por stderr si uno no es un commit del repositorio; un «ok» del humano atado a un sha equivocado frena el merge.
+- **Sha:** todo sha del reporte (commits, head del PR, merge) sale de git rev-parse o de la API (`gh pr view --json headRefOid,mergeCommit`, o `gh api repos/{owner}/{repo}/pulls/<n>`), nunca tipeado ni de memoria. El script avisa por stderr si uno no es un commit del repositorio; un «ok» del humano atado a un sha equivocado frena el merge.
 - **Handoff:** el reporte con el que se cierra una sesión (cuando el humano pide cerrar con handoff; al 60 % de contexto la sesión solo avisa y sigue) termina con una sección `### Handoff`: hecho, en curso, próximo paso exacto, rama y sha. La sesión siguiente lee solo eso, sin abrir el archivo:
 
 ```bash

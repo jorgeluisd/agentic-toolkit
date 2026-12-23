@@ -120,6 +120,8 @@ $files
 EOF
 fi
 
+guard_config_changed && why "la rama cambia sdd-hooks.env, que define lo que el agente puede hacer solo: lo aprueba un humano"
+
 # 7) Layout lite: cada S# en juego tiene veredicto PASS en 06-verify.md, y cada tarea quedó
 #    cerrada con el commit que la contiene (sin prueba no hay checkoff). Con varios PR,
 #    las tareas son las del PR en curso (o su archivo, si ya se archivó) y las S# las que

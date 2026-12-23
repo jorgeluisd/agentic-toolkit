@@ -24,6 +24,17 @@
         ]
       },
       {
+        "matcher": "mcp__.*[gG]it[hH]ub.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-github.sh\"",
+            "timeout": 5,
+            "statusMessage": "Guardrails: merge y rama base"
+          }
+        ]
+      },
+      {
         "matcher": "Task",
         "hooks": [
           {

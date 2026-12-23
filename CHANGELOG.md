@@ -2,6 +2,24 @@
 
 Cambios por versión de los plugins (`sdd-tdd-core`, `stack-typescript`, `stack-go`), que se publican juntos con el tag `vX.Y.Z`. Las versiones anteriores a 2.9.0 están en las [releases de GitHub](https://github.com/jorgeluisd/agentic-toolkit/releases).
 
+## 2.11.0 — 2026-12-23
+
+Sesiones en la nube: merge automático a la rama base, nunca a `main`, y sin desplegar.
+
+### Agregado
+- **`hooks/pr-api.sh`** (`open`, `checks`, `merge`): PR por la API REST, porque `gh pr` responde 403 en la nube. `merge` solo actúa en modo auto y exige que el PR vaya a la rama base, que su head sea el HEAD cubierto por el GATE 2 y que el CI esté en verde; va atado al sha.
+- **`SDD_DEPLOY_GUARD`** (`ask` | `deny`): despliegues con cdk, sam, terraform, pulumi, serverless, escrituras con aws y workflows lanzados a mano. Vacío = como hasta ahora.
+- **`hooks/pre-github.sh`**: los guardrails de merge, rama base y deploy para las herramientas de GitHub del agente (solo Claude Code).
+- **`templates/settings.auto.json`** en `stack-go` y `stack-typescript`: permisos para el modo auto, sin preguntar por push, ramas ni dependencias.
+- Sección «Sesiones en la nube» en el README del core.
+
+### Cambiado
+- En modo auto, una rama que cambia `sdd-hooks.env` siempre es de GATE 2 humano.
+- El merge por la API, la escritura directa en una rama base y los cambios a su protección piden confirmación.
+
+### Corregido
+- `git push origin HEAD:main`, `+main` y `HEAD:refs/heads/main` pasaban sin confirmación; ahora la piden como `git push origin main`.
+
 ## 2.10.1 — 2026-12-17
 
 Tamaño revisable (`sdd-tdd-core`; los plugins de stack solo suben la versión).
