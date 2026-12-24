@@ -5,7 +5,7 @@
     "name": "Jorge Diaz",
     "email": "diazjorgeluis10@gmail.com"
   },
-  "version": "2.11.0",
+  "version": "2.12.0",
   "plugins": [
     {
       "name": "sdd-tdd-core",
@@ -21,7 +21,7 @@
     },
     {
       "name": "stack-go",
-      "description": "Skills tecnicas del stack Go para sdd-tdd-core: Onion + Screaming Architecture con enforcement por depguard y archtest, dominio puro, errores tipados con mapeo HTTP unico, commands y queries con puertos, persistencia sqlc + pgx sobre Aurora DSQL con migraciones propias, multi-tenancy a nivel de aplicacion, una Lambda arm64 con chi y JWT de Cognito, testing con go test y Postgres en Docker, seguridad baseline, logging con slog, dependencias con Go modules y contrato OpenAPI con oapi-codegen. Incluye plantillas validadas de CI, golangci-lint, settings y paquetes base.",
+      "description": "Skills tecnicas del stack Go para sdd-tdd-core: Onion + Screaming Architecture con enforcement por depguard y archtest, dominio puro, errores tipados con mapeo HTTP unico, commands y queries con puertos, persistencia sqlc + pgx sobre Aurora DSQL o Postgres (RDS) con migraciones propias, multi-tenancy en la aplicacion o con RLS verificado, una Lambda arm64 con chi y JWT de Cognito, testing con go test y Postgres en Docker, seguridad baseline, logging con slog, dependencias con Go modules y contrato OpenAPI con oapi-codegen. Incluye plantillas validadas de CI, golangci-lint, settings y paquetes base.",
       "source": "./plugins/stack-go",
       "category": "development"
     }

@@ -42,6 +42,8 @@ func main() {
 }
 ```
 
+Con Postgres (RDS), el pool es `db.NewPool(ctx, db.Config{...})` de `templates/postgres/db/`, y el claim, `tenant_id` (skills `persistence-sqlc-postgres` §2 y `multi-tenancy-postgres-rls`).
+
 | Regla | Cómo se verifica |
 |---|---|
 | `aws-lambda-go` y `aws-lambda-go-api-proxy` solo en `cmd/` | `<lint>`: depguard `lambda-only-in-cmd` |

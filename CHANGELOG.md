@@ -2,6 +2,18 @@
 
 Cambios por versión de los plugins (`sdd-tdd-core`, `stack-typescript`, `stack-go`), que se publican juntos con el tag `vX.Y.Z`. Las versiones anteriores a 2.9.0 están en las [releases de GitHub](https://github.com/jorgeluisd/agentic-toolkit/releases).
 
+## 2.12.0 — 2026-12-23
+
+Postgres con RLS en `stack-go` (los otros plugins solo suben la versión). Los proyectos sobre Aurora DSQL no cambian.
+
+### Agregado
+- **`persistence-sqlc-postgres`** y **`multi-tenancy-postgres-rls`**: las skills para proyectos Go sobre Postgres en RDS, incluida una instancia compartida entre productos.
+- **`templates/postgres/`**: pool con TLS, transacciones con tenant, runner de migraciones, `bootstrap.sql` con los roles, `compose.yml` y migración inicial. El runner rechaza, antes del commit, tablas, políticas, claves foráneas, índices únicos, vistas y funciones que filtran datos entre tenants.
+- Job de CI que compila y corre esas plantillas contra Postgres 18.
+
+### Cambiado
+- `templates/archtest/tenant_test.go`: la columna de tenant es la constante `tenantColumn`, y un `INSERT` que escribe esa columna ya no necesita excepción.
+
 ## 2.11.0 — 2026-12-23
 
 Sesiones en la nube: merge automático a la rama base, nunca a `main`, y sin desplegar.

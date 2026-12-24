@@ -6,7 +6,7 @@
 
 # Baseline de seguridad
 
-Cada regla tiene una mitigación mecánica y una forma de verificarla. Ninguna depende de que el revisor se acuerde de mirar. La autenticación y la autorización están en `http-lambda` §2 y §3, `api-contract-openapi` §3 y `application-cqrs` §5, el aislamiento por tenant en `multi-tenancy-app-level`, y los logs en `logging-slog`.
+Cada regla tiene una mitigación mecánica y una forma de verificarla. Ninguna depende de que el revisor se acuerde de mirar. La autenticación y la autorización están en `http-lambda` §2 y §3, `api-contract-openapi` §3 y `application-cqrs` §5, el aislamiento por tenant en `multi-tenancy-app-level` (DSQL) o `multi-tenancy-postgres-rls` (Postgres), y los logs en `logging-slog`.
 
 ## 1. Validación de entrada
 
@@ -32,7 +32,8 @@ Cada regla tiene una mitigación mecánica y una forma de verificarla. Ninguna d
 | Regla | Mecánica | Cómo se verifica |
 |---|---|---|
 | Secretos solo en **SSM Parameter Store** (`SecureString`, KMS) | Las variables de entorno llevan el **nombre** del parámetro, nunca el valor; `cmd/api` hace un `GetParameters` en lote con `WithDecryption` en el init | `grep -rn -e PASSWORD -e SECRET -e TOKEN <infra>/` solo encuentra nombres de parámetros; revisión de la config de la Lambda |
-| La DB no tiene contraseña | Token IAM por conexión (`db.NewDSQLPool`); el rol de la Lambda solo tiene `dsql:DbConnect` sobre su clúster. `dsql:DbConnectAdmin` lo tiene solo el rol de `cmd/migrate` | Revisión de la política IAM en el CDK; un test de CDK (assertions) que falle si el rol de la API tiene `DbConnectAdmin` |
+| DSQL: la DB no tiene contraseña | Token IAM por conexión (`db.NewDSQLPool`); el rol de la Lambda solo tiene `dsql:DbConnect` sobre su clúster. `dsql:DbConnectAdmin` lo tiene solo el rol de `cmd/migrate` | Revisión de la política IAM en el CDK; un test de CDK (assertions) que falle si el rol de la API tiene `DbConnectAdmin` |
+| Postgres (RDS): una contraseña por rol, sin superusuario ni `BYPASSRLS` | SSM `SecureString` leído en el init; TLS con la CA de RDS (`db.NewPool`). La API solo lee la de `<producto>_api`; la de `<producto>_migrator` la lee solo `cmd/migrate` | Política IAM en el CDK con test: el rol de la API no puede leer el parámetro del migrator |
 | La config se valida al arrancar y los errores nombran la variable, nunca el valor | `config.Load(os.Getenv)` con `getenv` inyectado; devuelve error ante un valor faltante o malformado | Test de `config.Load` con un `getenv` falso: el error contiene el nombre y no el valor |
 | Nada secreto en el repo | `gitleaks` en el CI sobre el diff del PR | Job `supply-chain` de `templates/ci.yml` |
 | Cognito sin client secret para la PWA | App client público con PKCE; el secreto no puede vivir en un front estático | Config de CDK |

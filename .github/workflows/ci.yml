@@ -94,3 +94,17 @@ jobs:
                 test -f "$p/.claude-plugin/plugin.json" || { echo "plugin inexistente: $p"; exit 1; }
                 echo "ok  $p"
               done
+
+  stack-go-postgres:
+    name: stack-go · plantillas de Postgres
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Lint, tests, migraciones y sqlc sobre las plantillas
+        run: bash .github/scripts/stack-go-postgres.sh
