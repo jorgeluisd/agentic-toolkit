@@ -2,6 +2,21 @@
 
 Cambios por versión de los plugins (`sdd-tdd-core`, `stack-typescript`, `stack-go`), que se publican juntos con el tag `vX.Y.Z`. Las versiones anteriores a 2.9.0 están en las [releases de GitHub](https://github.com/jorgeluisd/agentic-toolkit/releases).
 
+## 2.12.1 — 2026-12-28
+
+Madurez de dependencias en proyectos con npm o pnpm (`stack-go` solo sube la versión).
+
+### Agregado
+- **`hooks/release-age.sh`** revisa también `package-lock.json` (v1, v2 y v3), y el GATE 2 automático exige su línea `release-age: OK` cuando el diff lo cambia. No cubre dependencias desde git o archivos locales.
+
+### Cambiado
+- La fecha se consulta con el gestor del lockfile y, si no responde, con el otro.
+- La skill `dependency-upgrade` consulta el registry con `pnpm view`.
+
+### Corregido
+- Con npm 12, `release-age.sh` marcaba FAIL en toda versión nueva: el registry llega como lista y no como objeto.
+- `tests/e2e.sh` pasa completa en macOS.
+
 ## 2.12.0 — 2026-12-23
 
 Postgres con RLS en `stack-go` (los otros plugins solo suben la versión). Los proyectos sobre Aurora DSQL no cambian.
