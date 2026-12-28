@@ -49,7 +49,7 @@ Cuando el repositorio resuelto no es el de la sesión, la línea de evidencia lo
 | `SDD_HANDOFF_MAX_CHARS` | `handoff_max_chars` | `2000` | Tope del prompt con el que se lanza un agente en lite: el handoff es por referencia (ruta + `T#` + `S#`). `0` = sin tope |
 | `SDD_HIGH_RISK_PATHS` | `high_risk_paths` | auth, security, payments, billing, webhooks, migrations | Rutas que suben el riesgo del diff a alto: review doble a ciegas y `security-reviewer` obligatorios |
 | `SDD_DEPLOY_GUARD` | `deploy_guard` | vacío | `deny`: el agente no despliega ni cambia infraestructura (synth, diff y tests pasan). `ask`: pregunta. Vacío = solo los patrones de producción |
-| `SDD_RELEASE_MIN_HOURS` · `SDD_RELEASE_AGE_ALLOW` | — | `72` · vacío | Madurez mínima de toda versión que entra a `pnpm-lock.yaml` o `go.sum` (`hooks/release-age.sh`) y paquetes exentos |
+| `SDD_RELEASE_MIN_HOURS` · `SDD_RELEASE_AGE_ALLOW` | — | `72` · vacío | Madurez mínima de toda versión que entra a `pnpm-lock.yaml`, `package-lock.json` o `go.sum` (`hooks/release-age.sh`) y paquetes exentos |
 
 ---
 

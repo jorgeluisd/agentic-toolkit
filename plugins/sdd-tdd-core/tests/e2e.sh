@@ -17,6 +17,8 @@ for bin in git jq; do
   command -v "$bin" >/dev/null || { echo "falta $bin en el PATH"; exit 2; }
 done
 
+# En macOS /var es un enlace a /private/var y git devuelve la ruta real: sin esto no comparan igual.
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"; export TMPDIR
 R="$(mktemp -d "${TMPDIR:-/tmp}/sdd-e2e.XXXXXX")"
 trap 'rm -rf "$R"' EXIT
 
@@ -1079,6 +1081,9 @@ t "alto sin segunda review ni security"    "$(lg2)" 1
 printf 'RESUMEN: 0 hallazgos (0/0/0) · veredicto: APROBADO\n' > "$LFD/07-review-2.md"
 printf 'RESUMEN: 0 hallazgos (0/0/0/0) · riesgo residual: aceptable\n' > "$LFD/07-security.md"
 t "alto con review doble y security"       "$(lg2)" 0
+printf '{}\n' > "$L/package-lock.json"; git -C "$L" add package-lock.json; git -C "$L" commit -qm "chore(deps): npm"; vf '| S2 | PASS |'
+t "package-lock sin release-age: humano"   "$(lg2)" 1
+git -C "$L" reset -q --hard HEAD~1
 printf 'lockfileVersion: 9.0\npackages:\n  leftpad@1.0.0:\n  '"'"'@scope/x@2.0.0'"'"':\nsnapshots:\n  react-dom@19.0.0(react@19.0.0):\n' > "$L/pnpm-lock.yaml"
 git -C "$L" commit -qam "chore(deps): add"; vf '| S2 | PASS |'
 t "lockfile sin release-age: humano"       "$(lg2)" 1
@@ -1089,6 +1094,41 @@ t "versión de 1 h: FAIL"                   "$(ra >/dev/null; echo $?)" 1
 t "y la nombra"                            "$(ra | grep -c 'leftpad@1.0.0')" 1
 t "lee scoped y snapshots con peers"       "$(ra | head -1 | grep -c '3 versiones')" 1
 t "con allowlist pasa"                     "$(SDD_RELEASE_AGE_ALLOW='^leftpad$' ra | head -1 | cut -c1-15)" "release-age: OK"
+# Sin SDD_RELEASE_TIME_CMD: la consulta real, con un pnpm falso que responde como el registry.
+PB="$(mktemp -d "${TMPDIR:-/tmp}/sdd-pnpm.XXXXXX")"
+printf '#!/usr/bin/env bash\n[ "$1 $3 $4" = "view time --json" ] || exit 9\ncat "%s/time.json"\n' "$PB" > "$PB/pnpm"
+printf '#!/usr/bin/env bash\nexit 9\n' > "$PB/npm"; chmod +x "$PB/pnpm" "$PB/npm"
+TIMES='{"1.0.0":"2020-01-01T00:00:00.000Z","2.0.0":"2020-01-01T00:00:00.000Z","19.0.0":"2020-01-01T00:00:00.000Z"}'
+rp(){ (cd "$L" && env -u SDD_BASE_BRANCH -u SDD_RELEASE_TIME_CMD PATH="$PB:$PATH" CLAUDE_PROJECT_DIR="$L" bash "$HOOKS/release-age.sh" 2>/dev/null); }
+printf '%s\n' "$TIMES" > "$PB/time.json"
+t "pnpm view devuelve un objeto"           "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+printf '[%s]\n' "$TIMES" > "$PB/time.json"
+t "pnpm view devuelve una lista"           "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+printf '[%s]\n' '{"1.0.0":"2020-01-01T00:00:00.000Z"}' > "$PB/time.json"
+t "versión sin fecha: FAIL"                "$(rp | grep -c 'react-dom@19.0.0')" 1
+# Si el gestor del lockfile no contesta (pnpm se niega en un proyecto de npm), pregunta el otro.
+printf '[%s]\n' "$TIMES" > "$PB/time.json"
+mv "$PB/pnpm" "$PB/ok"; cp "$PB/npm" "$PB/pnpm"; cp "$PB/ok" "$PB/npm"
+t "pnpm no contesta: consulta npm"         "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+cp "$PB/pnpm" "$PB/npm"
+t "ninguno contesta: no da OK"             "$(rp >/dev/null; echo $?)" 1
+# package-lock.json: solo lo que el diff agrega, con scoped, anidados y alias; sin workspaces, enlaces ni git.
+L0="$L"; L="$(mktemp -d "${TMPDIR:-/tmp}/sdd-npm.XXXXXX")"; git -C "$L" init -q -b develop .
+git -C "$L" config --local user.name "Dev Prueba"; git -C "$L" config --local user.email "dev@example.com"
+mkdir -p "$L/.agentic"; printf 'SDD_BASE_BRANCH=develop\n' > "$L/.agentic/sdd-hooks.env"; git -C "$L" add -A
+plock(){ printf '{"name":"app","lockfileVersion":3,"packages":{"":{"name":"app","version":"9.9.9"},"node_modules/viejo":{"version":"1.1.1"}%s}}\n' "$1" > "$L/package-lock.json"; git -C "$L" add package-lock.json; git -C "$L" commit -qm "chore(deps): lock"; }
+plock ''; git -C "$L" switch -qc feat/npm
+plock ',"node_modules/leftpad":{"version":"1.0.0"},"node_modules/leftpad/node_modules/@scope/x":{"version":"2.0.0"},"node_modules/alias":{"name":"react-dom","version":"19.0.0"},"packages/ui":{"version":"3.0.0"},"node_modules/ui":{"resolved":"packages/ui","link":true},"node_modules/degit":{"version":"4.0.0","resolved":"git+ssh://git@example.com/x.git#abc"}'
+t "package-lock: versión de 1 h, FAIL"     "$(ra | grep -c 'leftpad@1.0.0')" 1
+t "package-lock: cuenta solo lo agregado"  "$(ra | head -1 | grep -c '(3 versiones')" 1
+t "package-lock: con allowlist pasa"       "$(SDD_RELEASE_AGE_ALLOW='^leftpad$' ra | head -1 | cut -c1-15)" "release-age: OK"
+cp "$PB/ok" "$PB/npm"
+t "package-lock: consulta con npm"         "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+printf '{"lockfileVersion":1,"dependencies":{"leftpad":{"version":"1.0.0","dependencies":{"@scope/x":{"version":"2.0.0"}}}}}\n' > "$L/package-lock.json"; git -C "$L" commit -qam "chore(deps): v1"
+t "package-lock v1: lee los anidados"      "$(ra | head -1 | grep -c '(2 versiones')" 1
+printf '{roto\n' > "$L/package-lock.json"; git -C "$L" commit -qam "chore(deps): broken"
+t "package-lock ilegible: sin verificar"   "$(ra >/dev/null; echo $?)" 3
+rm -rf "$PB" "$L"; L="$L0"
 vf "| S2 | PASS |
 release-age: OK (3 versiones nuevas)"
 t "lockfile con release-age OK"            "$(lg2)" 0

@@ -165,7 +165,7 @@ if [ "$tier" = alto ]; then
 fi
 
 # 9) Un lockfile cambiado exige la madurez de las versiones nuevas (release-age.sh).
-if printf '%s\n' "${files:-}" | grep -Eq '(^|/)(pnpm-lock\.yaml|go\.sum)$'; then
+if printf '%s\n' "${files:-}" | grep -Eq '(^|/)(pnpm-lock\.yaml|package-lock\.json|go\.sum)$'; then
   printf '%s\n' "$vtxt" | grep -Eq '^release-age:[[:space:]]*OK' \
     || why "el diff cambia un lockfile y 06-verify.md no trae 'release-age: OK' (corre release-age.sh)"
 fi
