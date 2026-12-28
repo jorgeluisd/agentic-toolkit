@@ -1089,6 +1089,19 @@ t "versión de 1 h: FAIL"                   "$(ra >/dev/null; echo $?)" 1
 t "y la nombra"                            "$(ra | grep -c 'leftpad@1.0.0')" 1
 t "lee scoped y snapshots con peers"       "$(ra | head -1 | grep -c '3 versiones')" 1
 t "con allowlist pasa"                     "$(SDD_RELEASE_AGE_ALLOW='^leftpad$' ra | head -1 | cut -c1-15)" "release-age: OK"
+# Sin SDD_RELEASE_TIME_CMD: la consulta real, con un pnpm falso que responde como el registry.
+PB="$(mktemp -d "${TMPDIR:-/tmp}/sdd-pnpm.XXXXXX")"
+printf '#!/usr/bin/env bash\n[ "$1 $3 $4" = "view time --json" ] || exit 9\ncat "%s/time.json"\n' "$PB" > "$PB/pnpm"
+printf '#!/usr/bin/env bash\nexit 9\n' > "$PB/npm"; chmod +x "$PB/pnpm" "$PB/npm"
+TIMES='{"1.0.0":"2020-01-01T00:00:00.000Z","2.0.0":"2020-01-01T00:00:00.000Z","19.0.0":"2020-01-01T00:00:00.000Z"}'
+rp(){ (cd "$L" && env -u SDD_BASE_BRANCH -u SDD_RELEASE_TIME_CMD PATH="$PB:$PATH" CLAUDE_PROJECT_DIR="$L" bash "$HOOKS/release-age.sh" 2>/dev/null); }
+printf '%s\n' "$TIMES" > "$PB/time.json"
+t "pnpm view devuelve un objeto"           "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+printf '[%s]\n' "$TIMES" > "$PB/time.json"
+t "pnpm view devuelve una lista"           "$(rp | head -1 | cut -c1-15)" "release-age: OK"
+printf '[%s]\n' '{"1.0.0":"2020-01-01T00:00:00.000Z"}' > "$PB/time.json"
+t "versión sin fecha: FAIL"                "$(rp | grep -c 'react-dom@19.0.0')" 1
+rm -rf "$PB"
 vf "| S2 | PASS |
 release-age: OK (3 versiones nuevas)"
 t "lockfile con release-age OK"            "$(lg2)" 0

@@ -23,10 +23,11 @@ publish_time() {
   if [ -n "${SDD_RELEASE_TIME_CMD:-}" ]; then $SDD_RELEASE_TIME_CMD "$@"; return; fi
   case "$1" in
     npm)
-      command -v npm >/dev/null && command -v node >/dev/null || return 3
-      npm view "$2" time --json 2>/dev/null | node -e '
+      command -v pnpm >/dev/null && command -v node >/dev/null || return 3
+      # Según la versión, el registry llega como objeto o como lista de un objeto.
+      pnpm view "$2" time --json 2>/dev/null | node -e '
         let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-          try { const t = JSON.parse(s)[process.argv[1]]; if (t) console.log(Math.floor(Date.parse(t) / 1000)); } catch {}
+          try { const t = [].concat(JSON.parse(s))[0][process.argv[1]]; if (t) console.log(Math.floor(Date.parse(t) / 1000)); } catch {}
         });' "$3" ;;
     go)
       command -v go >/dev/null || return 3
@@ -58,7 +59,7 @@ while read -r kind name ver; do
   [ -n "$ALLOW" ] && printf '%s' "$name" | grep -Eq "$ALLOW" && continue
   n=$((n + 1))
   ts="$(publish_time "$kind" "$name" "$ver")"; rc=$?
-  if [ "$rc" = 3 ]; then echo "release-age: SIN VERIFICAR (falta npm/node o go para consultar el registry)"; exit 3; fi
+  if [ "$rc" = 3 ]; then echo "release-age: SIN VERIFICAR (falta pnpm/node o go para consultar el registry)"; exit 3; fi
   case "$ts" in
     ""|*[!0-9]*) unknown="$unknown
   $name@$ver" ;;
