@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Madurez de las dependencias nuevas. No es un hook: lo corre el verifier cuando el diff
 # toca un lockfile, y su línea de salida va a 06-verify.md, donde gate2-auto.sh la exige.
-# Cubre los gestores que no traen la regla de serie (pnpm < 10.16 sin
+# Cubre los gestores que no traen la regla de serie (npm, pnpm < 10.16 sin
 # minimum-release-age, Go): toda versión que entra al lockfile tiene que llevar
 # publicada al menos SDD_RELEASE_MIN_HOURS horas (default 72), directa o transitiva.
 #
@@ -23,12 +23,20 @@ publish_time() {
   if [ -n "${SDD_RELEASE_TIME_CMD:-}" ]; then $SDD_RELEASE_TIME_CMD "$@"; return; fi
   case "$1" in
     npm)
-      command -v pnpm >/dev/null && command -v node >/dev/null || return 3
-      # Según la versión, el registry llega como objeto o como lista de un objeto.
-      pnpm view "$2" time --json 2>/dev/null | node -e '
-        let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-          try { const t = [].concat(JSON.parse(s))[0][process.argv[1]]; if (t) console.log(Math.floor(Date.parse(t) / 1000)); } catch {}
-        });' "$3" ;;
+      command -v node >/dev/null || return 3
+      local pm ts found=""
+      # Primero el gestor del lockfile; pnpm se niega a responder en un proyecto que declara npm.
+      for pm in $NPM_CLIENTS; do
+        command -v "$pm" >/dev/null || continue
+        found=1
+        # Según la versión, el registry llega como objeto o como lista de un objeto.
+        ts="$("$pm" view "$2" time --json 2>/dev/null </dev/null | node -e '
+          let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+            try { const t = [].concat(JSON.parse(s))[0][process.argv[1]]; if (t) console.log(Math.floor(Date.parse(t) / 1000)); } catch {}
+          });' "$3")"
+        [ -n "$ts" ] && { printf '%s\n' "$ts"; return 0; }
+      done
+      [ -n "$found" ] || return 3 ;;
     go)
       command -v go >/dev/null || return 3
       local t; t="$(go list -m -json "$2@$3" 2>/dev/null | sed -nE 's/^[[:space:]]*"Time": "([^"]+)".*/\1/p' | head -1)"
@@ -37,8 +45,38 @@ publish_time() {
   esac
 }
 
+# Paquetes de un package-lock.json (v1, v2 o v3) por stdin: líneas `npm nombre versión`.
+# Fuera workspaces, enlaces y lo que no sale del registry (git, file).
+npm_lock_versions() {
+  node -e '
+    const lock = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const add = (name, version, resolved) => {
+      const alias = /^npm:(@?[^@]+)@(.+)$/.exec(version || "");
+      if (alias) [, name, version] = alias;
+      if (/^\d/.test(version || "") && !/^(git|file)[+:]/.test(resolved || "")) console.log("npm", name, version);
+    };
+    const walk = (deps) => { for (const [name, d] of Object.entries(deps || {})) { add(name, d.version, d.resolved); walk(d.dependencies); } };
+    if (lock.packages) {
+      for (const [path, p] of Object.entries(lock.packages)) {
+        const i = path.lastIndexOf("node_modules/");
+        if (i >= 0 && !p.link) add(p.name || path.slice(i + 13), p.version, p.resolved);
+      }
+    } else walk(lock.dependencies);' 2>/dev/null | sort -u
+}
+
 # Versiones que el diff agrega a cada lockfile: líneas `tipo nombre versión`.
 added=""
+NPM_CLIENTS="pnpm npm"
+if git -C "$wt" diff --quiet "$base"...HEAD -- package-lock.json 2>/dev/null; then :; else
+  git -C "$wt" diff --quiet "$base"...HEAD -- pnpm-lock.yaml 2>/dev/null && NPM_CLIENTS="npm pnpm"
+  if git -C "$wt" cat-file -e HEAD:package-lock.json 2>/dev/null; then
+    old="$(git -C "$wt" show "$(git -C "$wt" merge-base "$base" HEAD):package-lock.json" 2>/dev/null | npm_lock_versions)"
+    new="$(set -o pipefail; git -C "$wt" show HEAD:package-lock.json | npm_lock_versions)" \
+      || { echo "release-age: SIN VERIFICAR (falta node o package-lock.json no se puede leer)"; exit 3; }
+    added="$(comm -13 <(printf '%s\n' "$old") <(printf '%s\n' "$new"))
+"
+  fi
+fi
 if git -C "$wt" diff --quiet "$base"...HEAD -- pnpm-lock.yaml 2>/dev/null; then :; else
   added="$added$(git -C "$wt" diff -U0 "$base"...HEAD -- pnpm-lock.yaml 2>/dev/null \
     | sed -nE "s/^\+  ['\"]?(@?[^@'\"[:space:]]+)@([0-9][^@'\"(:[:space:]]*)(\([^:]*\))?['\"]?:[[:space:]]*$/npm \1 \2/p")
@@ -50,7 +88,7 @@ if git -C "$wt" diff --quiet "$base"...HEAD -- go.sum 2>/dev/null; then :; else
 "
 fi
 added="$(printf '%s' "$added" | sed '/^$/d' | sort -u)"
-if [ -z "$added" ]; then echo "release-age: N/A (el diff no agrega versiones a pnpm-lock.yaml ni go.sum)"; exit 0; fi
+if [ -z "$added" ]; then echo "release-age: N/A (el diff no agrega versiones a pnpm-lock.yaml, package-lock.json ni go.sum)"; exit 0; fi
 
 now="$(date -u +%s)"; limit=$((now - MIN_HOURS * 3600))
 young=""; unknown=""; n=0
@@ -59,7 +97,7 @@ while read -r kind name ver; do
   [ -n "$ALLOW" ] && printf '%s' "$name" | grep -Eq "$ALLOW" && continue
   n=$((n + 1))
   ts="$(publish_time "$kind" "$name" "$ver")"; rc=$?
-  if [ "$rc" = 3 ]; then echo "release-age: SIN VERIFICAR (falta pnpm/node o go para consultar el registry)"; exit 3; fi
+  if [ "$rc" = 3 ]; then echo "release-age: SIN VERIFICAR (falta pnpm o npm, node o go para consultar el registry)"; exit 3; fi
   case "$ts" in
     ""|*[!0-9]*) unknown="$unknown
   $name@$ver" ;;
